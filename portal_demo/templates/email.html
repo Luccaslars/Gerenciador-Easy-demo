@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block titulo %}E-mail {{ m.auto }}{% endblock %}
+{% block conteudo %}
+<h2>E-mail · {{ m.auto }}</h2>
+{% if msg %}<p class="msg" id="mensagem">{{ msg }}</p>{% endif %}
+<div class="card">
+  <label for="EmailPara">Para</label><input id="EmailPara" value="{{ m.email }}" readonly>
+  <p>Anexo: <strong id="anexo-atual">{{ m.anexo or 'nenhum' }}</strong></p>
+  <form method="post" action="/multas/{{ m.id }}/anexo" enctype="multipart/form-data">
+    <input type="file" id="arquivo-boleto" name="arquivo" accept="application/pdf">
+    <p><button id="incluir-anexo">Incluir anexo</button></p>
+  </form>
+  <form method="post" action="/multas/{{ m.id }}/enviar"><button id="enviar-email">Enviar</button></form>
+</div>
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% block titulo %}Faturamento {{ m.auto }}{% endblock %}
+{% block conteudo %}
+<h2>Faturamento · {{ m.auto }}</h2>
+{% for e in erros %}<p class="erro mensagem-erro">{{ e }}</p>{% endfor %}
+<form method="post" class="card" id="form-faturamento">
+  <input type="hidden" name="multa" value="{{ m.id }}">
+  <label for="tipo">Tipo</label>
+  <select id="tipo" name="tipo" onchange="alternar()">
+    <option value="">Selecione…</option><option value="PADRAO">Padrão</option><option value="AVULSO">Avulso</option>
+  </select>
+  <div id="campos-padrao" style="display:none">
+    <label for="codigo">Código do cliente</label><input id="codigo" name="codigo">
+    <label for="filial-emissao">Filial de emissão</label>
+    <select id="filial-emissao" name="filial_emissao"><option value=""></option>{% for x in filiais_emissao %}<option>{{ x }}</option>{% endfor %}</select>
+  </div>
+  <label for="filial-financeira">Filial financeira</label>
+  <select id="filial-financeira" name="filial_financeira"><option value=""></option>{% for x in filiais_financeiras %}<option>{{ x }}</option>{% endfor %}</select>
+  <label for="banco">Banco</label>
+  <select id="banco" name="banco"><option value=""></option>{% for x in bancos %}<option>{{ x }}</option>{% endfor %}</select>
+  <div id="campos-avulso" style="display:none">
+    <label for="item">Item</label>
+    <select id="item" name="item"><option value=""></option>{% for x in itens %}<option>{{ x }}</option>{% endfor %}</select>
+  </div>
+  <p><button type="submit" id="gerar-fatura">Gerar fatura</button></p>
+</form>
+<script>
+function alternar(){ const t=document.getElementById('tipo').value;
+  document.getElementById('campos-padrao').style.display = t==='PADRAO'?'block':'none';
+  document.getElementById('campos-avulso').style.display = t==='AVULSO'?'block':'none'; }
+</script>
+{% endblock %}

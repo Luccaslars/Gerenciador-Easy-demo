@@ -13,7 +13,6 @@ from portal_demo.app import criar_app  # noqa: E402
 
 DESTINO = Path(__file__).resolve().parents[1] / "docs" / "img"
 DESTINO.mkdir(parents=True, exist_ok=True)
-
 app = criar_app(instabilidade=0, chance_popup=0, seed=1)
 threading.Thread(target=lambda: app.run(port=5099, use_reloader=False), daemon=True).start()
 for _ in range(50):
@@ -25,17 +24,15 @@ for _ in range(50):
 URL = "http://127.0.0.1:5099"
 with sync_playwright() as pw:
     b = pw.chromium.launch()
-    p = b.new_page(viewport={"width": 1100, "height": 700}, device_scale_factor=1.5)
+    p = b.new_page(viewport={"width": 1100, "height": 560}, device_scale_factor=1.5)
     p.goto(URL + "/login"); p.fill("#usuario", "demo"); p.fill("#senha", "demo123"); p.click("#entrar")
-    app.config["CHANCE_POPUP"] = 1.0
-    p.goto(URL + "/"); p.screenshot(path=DESTINO / "01-popup.png")
-    app.config["CHANCE_POPUP"] = 0
-    p.goto(URL + "/autos/AIT-90003"); p.screenshot(path=DESTINO / "02-auto-e-contratos.png", full_page=True)
-    p.goto(URL + "/faturas/nova?ait=AIT-90003")
-    p.select_option("#tipo", "PADRAO"); p.select_option("#contrato", "CT-1003"); p.fill("#valor", "130.16")
-    p.fill("#descricao", "Auto AIT-90003 · Estacionar em local proibido · PREF-DEMO")
-    p.screenshot(path=DESTINO / "03-formulario-padrao.png", full_page=True)
-    p.click("#salvar-fatura"); p.click("#gerar-boleto")
-    p.set_viewport_size({"width": 900, "height": 330}); p.screenshot(path=DESTINO / "04-boleto.png")
+    p.goto(URL + "/multas?auto=AUTO-0002"); p.screenshot(path=DESTINO / "01-grade-multas.png")
+    p.goto(URL + "/contratos/CT-1002?multa=2"); p.screenshot(path=DESTINO / "02-lcto-contrato.png")
+    p.goto(URL + "/faturamento?multa=1")
+    p.select_option("#tipo", "PADRAO"); p.fill("#codigo", "C100"); p.select_option("#filial-emissao", "Filial Centro")
+    p.select_option("#filial-financeira", "FrotaDemo Locadora"); p.select_option("#banco", "Banco Demo / CC 0001")
+    p.set_viewport_size({"width": 1100, "height": 700}); p.screenshot(path=DESTINO / "03-faturamento-padrao.png")
+    p.click("#gerar-fatura"); p.click("#gerar-boleto")
+    p.set_viewport_size({"width": 900, "height": 300}); p.screenshot(path=DESTINO / "04-previa-boleto.png")
     b.close()
 print("Imagens salvas em", DESTINO)

@@ -1,219 +1,282 @@
-"""Camada de acesso ao portal (Page Object) — toda interação com o navegador fica aqui.
+"""Executor das etapas no portal (Playwright). Todo seletor e clique fica aqui.
 
-O pipeline não conhece seletores nem cliques: ele chama métodos como
-`pesquisar_e_abrir_auto` ou `anexar_boleto`. Se a tela do sistema mudar, só
-este arquivo muda.
+Cada etapa devolve um dicionário no mesmo formato que o fluxo espera
+(`situacao`, `resultado_planilha`, `resultado`, `erro`...). O fluxo nunca toca no
+navegador; se a tela do sistema mudar, só este arquivo muda.
+
+Abas: a aba MULTAS fica fixa (pesquisa). Detalhes, contrato, faturamento e
+e-mail abrem numa aba temporária, fechada ao fim de cada linha.
+
+Repetição: só se repete ABRIR UMA PÁGINA (até 3 vezes, com espera crescente),
+porque abrir de novo não altera nada. Cliques que salvam, lançam, faturam ou
+enviam nunca são repetidos aqui.
 """
 from __future__ import annotations
 
-from datetime import date
+import time
 from pathlib import Path
+from typing import Any
 
 from playwright.sync_api import Browser, BrowserContext, Page, Playwright
 from playwright.sync_api import TimeoutError as PWTimeout
 
 from .config import Config
-from .erros import ErroAutomacao, ErroTransitorio, JaFaturado, Pendencia, PortalIndisponivel
-from .modelos import Auto, Contexto, Contrato, TipoFaturamento
+from .regras import classificar_faturamento
+
+ITEM_AVULSO = {"TAXA": "Taxa Administrativa (+)", "DESCONTO": "Desconto Especial (-)"}
+MAX_TENTATIVAS_ABRIR = 3
 
 
-def _data(texto: str) -> date:
-    return date.fromisoformat(texto.strip())
+class PaginaIndisponivel(RuntimeError):
+    pass
 
 
-class Portal:
+class ExecutorPortal:
     def __init__(self, pw: Playwright, cfg: Config):
-        self.cfg = cfg
-        self.pw = pw
+        self.cfg, self.pw = cfg, pw
         self.browser: Browser = pw.chromium.launch(headless=cfg.headless, slow_mo=cfg.lentidao_ms)
         self.context: BrowserContext = self.browser.new_context(viewport={"width": 1280, "height": 860})
         self.context.set_default_timeout(cfg.timeout_ms)
-        # Popups podem aparecer em qualquer tela, inclusive nas guias novas:
-        # o handler registrado no contexto fecha o comunicado sempre que ele bloquear a página.
-        self.context.on("page", self._preparar_pagina)
-        self.page: Page = self.context.new_page()
-        self.aba_auto: Page | None = None
+        # Popups podem surgir em qualquer tela, inclusive nas abas novas
+        self.context.on("page", lambda p: p.add_locator_handler(
+            p.locator("#modal-comunicado"), lambda: p.locator("#fechar-comunicado").click()))
+        self.multas: Page = self.context.new_page()
+        self.temp: Page | None = None
+        self.detalhes_id: dict[str, str] = {}   # auto -> id da linha na grade
         self._pdf_browser: Browser | None = None
+        self.etapas = {
+            "PREPARACAO": self.preparacao, "PESQUISA": self.pesquisa,
+            "CLASSIFICACAO": self.classificacao, "RECLASSIFICACAO_AVULSO": self.classificacao,
+            "CONTRATO": self.contrato, "CONTRATO_AVULSO": self.contrato,
+            "FATURAMENTO": self.faturamento, "FATURAMENTO_AVULSO": self.faturamento,
+            "GERAR_BOLETO": self.gerar_boleto, "SALVAR_PDF": self.salvar_pdf,
+            "FINALIZAR_BOLETO": self.finalizar_boleto, "ANEXO": self.anexo, "EMAIL": self.email,
+            "RECUPERAR_AMBIENTE": self.recuperar_ambiente,
+        }
 
-    # ------------------------------------------------------------ utilidades
-    def _preparar_pagina(self, page: Page) -> None:
-        page.add_locator_handler(page.locator("#modal-comunicado"),
-                                 lambda: page.locator("#fechar-comunicado").click())
+    def executar(self, etapa: str, parametros: dict[str, str]) -> dict[str, Any]:
+        return self.etapas[etapa](**parametros)
 
+    # ------------------------------------------------------------------ navegação
     def _url(self, caminho: str) -> str:
         return self.cfg.url_portal.rstrip("/") + caminho
 
-    @staticmethod
-    def _checar_disponivel(page: Page) -> None:
-        if page.locator("#erro-503").count():
-            raise PortalIndisponivel("Portal respondeu 'serviço indisponível'.")
+    def _abrir(self, page: Page, caminho: str) -> None:
+        """Abre uma página com até 3 tentativas e espera progressiva (1s, 2s)."""
+        for tentativa in range(1, MAX_TENTATIVAS_ABRIR + 1):
+            try:
+                page.goto(self._url(caminho), wait_until="domcontentloaded")
+                if not page.locator("#erro-503").count():
+                    return
+            except PWTimeout:
+                pass
+            if tentativa < MAX_TENTATIVAS_ABRIR:
+                time.sleep(self.cfg.espera_base_s * tentativa)
+        raise PaginaIndisponivel(f"Página {caminho} indisponível após {MAX_TENTATIVAS_ABRIR} tentativas")
 
-    def _ir(self, page: Page, caminho: str) -> None:
-        try:
-            page.goto(self._url(caminho), wait_until="domcontentloaded")
-        except PWTimeout as exc:
-            raise ErroTransitorio(f"Tempo esgotado ao abrir {caminho}") from exc
-        self._checar_disponivel(page)
-        if "/login" in page.url and not caminho.startswith("/login"):
-            self.login()  # sessão expirou: entra de novo e volta para onde estava
-            self._ir(page, caminho)
+    def _aba_temp(self, caminho: str) -> Page:
+        if self.temp is None or self.temp.is_closed():
+            self.temp = self.context.new_page()
+        self._abrir(self.temp, caminho)
+        return self.temp
 
-    def _posicionar(self, caminho: str) -> Page:
-        """Garante que a guia do auto está na tela esperada (essencial para repetir uma etapa)."""
-        if self.aba_auto is None or self.aba_auto.is_closed():
-            self.aba_auto = self.context.new_page()
-        a = self.aba_auto
-        if not a.url.endswith(caminho) or a.locator("#erro-503").count():
-            self._ir(a, caminho)
-        return a
+    def _fechar_temp(self) -> None:
+        if self.temp and not self.temp.is_closed():
+            self.temp.close()
+        self.temp = None
 
-    # ------------------------------------------------------------ preparação
-    def login(self) -> None:
-        p = self.page
+    def _carregou(self, page: Page) -> None:
+        page.wait_for_load_state("domcontentloaded")
+
+    # ------------------------------------------------------------------ etapas
+    def preparacao(self) -> dict:
+        p = self.multas
         p.goto(self._url("/login"), wait_until="domcontentloaded")
         p.fill("#usuario", self.cfg.usuario)
         p.fill("#senha", self.cfg.senha)
         p.click("#entrar")
-        p.wait_for_load_state("domcontentloaded")
+        self._carregou(p)
         if p.locator("#erro-login").count():
-            raise ErroAutomacao("Login recusado — verifique PORTAL_USUARIO e PORTAL_SENHA.")
-        self._checar_disponivel(p)
+            return {"situacao": "ERRO", "resultado_planilha": "Login recusado"}
+        self._abrir(p, "/")
+        p.locator("#painel-pronto").wait_for()
+        return {"situacao": "PRONTO", "avisos_verificados": True}
 
-    def recuperar(self) -> None:
-        """Volta a um estado conhecido depois de uma falha: fecha a guia do auto e retorna ao painel."""
-        self.fechar_aba_auto()
-        try:
-            self._ir(self.page, "/")
-        except Exception:  # noqa: BLE001 — recuperação é 'melhor esforço'
-            pass
-
-    def fechar_aba_auto(self) -> None:
-        if self.aba_auto and not self.aba_auto.is_closed():
-            self.aba_auto.close()
-        self.aba_auto = None
-
-    # ------------------------------------------------------------ etapas
-    def pesquisar_e_abrir_auto(self, ait: str) -> None:
-        self.fechar_aba_auto()
-        p = self.page
-        self._ir(p, "/autos")
-        p.fill("#campo-ait", ait)
+    def pesquisa(self, auto: str) -> dict:
+        p = self.multas
+        self._abrir(p, "/multas")
+        p.fill("#campo-auto", auto)
         p.click("#pesquisar")
-        p.wait_for_load_state("domcontentloaded")
-        self._checar_disponivel(p)
-        if p.locator("#sem-resultados").count():
-            raise Pendencia(f"Auto {ait} não localizado no portal — conferir o número na planilha.")
-        linha = p.locator(f'#resultados tr[data-ait="{ait}"]')
-        if not linha.count():
-            raise ErroAutomacao(f"Auto {ait} não aparece nos resultados.")
-        # O sistema abre o auto em outra guia — esperamos a guia nova nascer.
-        with self.context.expect_page() as nova:
-            linha.locator("a.abrir-auto").click()
-        self.aba_auto = nova.value
-        self.aba_auto.wait_for_load_state("domcontentloaded")
-        self._checar_disponivel(self.aba_auto)
+        self._carregou(p)
+        if p.locator("#erro-503").count():  # a busca é só leitura: abrir pela URL é equivalente
+            self._abrir(p, f"/multas?auto={auto}")
+        if p.locator("#sem-registro").count():
+            return {"situacao": "SEM_REGISTRO"}
+        linhas = p.locator("#tbresult tr.registro")
+        if linhas.count() > 1:
+            return {"situacao": "MULTIPLO", "quantidade": linhas.count()}
+        c = [td.inner_text().strip() for td in linhas.first.locator("td").all()]
+        if c[0] != auto:
+            return {"situacao": "ERRO", "resultado_planilha": "Auto divergente na grade", "erro": "AUTO_DIVERGENTE"}
+        receita, motorista, faturado = c[5], c[6], c[7]
+        if receita.upper().startswith("TÍTULO"):
+            return {"situacao": "BOLETO_TITULO"}
+        if "FATURA" in motorista.upper():
+            return {"situacao": "JA_FATURADO_LOTE"}
+        if faturado == "Sim":
+            return {"situacao": "JA_FATURADO"}
+        lct = linhas.first.locator("td").nth(4)
+        check, x = lct.locator(".fa-check").count() > 0, lct.locator(".fa-times").count() > 0
+        self.detalhes_id[auto] = linhas.first.get_attribute("data-id")
+        return {
+            "situacao": "PROCESSAR", "filial": c[2],
+            "situacao_contrato": "COM_CONTRATO" if c[3] else "SEM_CONTRATO",
+            "situacao_lct": "COM_LCT" if check and not x else "SEM_LCT" if x and not check else "LCT_DESCONHECIDO",
+            "contrato": c[3],
+        }
 
-    def ler_auto(self, ait: str) -> Auto:
-        a = self._posicionar(f"/autos/{ait}")
-        campo = lambda nome: a.locator(f'#dados-auto td[data-campo="{nome}"]').inner_text()  # noqa: E731
-        contratos = []
-        for tr in a.locator("#contratos tr.contrato").all():
-            c = [td.inner_text() for td in tr.locator("td").all()]
-            contratos.append(Contrato(numero=c[0], cliente=c[1], documento=c[2], email=c[3],
-                                      inicio=_data(c[4]), fim=_data(c[5]), modalidade=c[6]))
-        return Auto(
-            ait=a.locator("h2").inner_text().split()[1],
-            placa=campo("placa"), data=_data(campo("data")), valor=float(campo("valor")),
-            orgao=campo("orgao"), infracao=campo("infracao"),
-            status_portal=a.locator("#status-auto").inner_text().strip(),
-            contratos=tuple(contratos),
-        )
+    def classificacao(self, filial: str, situacao_contrato: str, situacao_lct: str, motivo_avulso_forcado: str) -> dict:
+        return classificar_faturamento(filial, situacao_contrato, situacao_lct, motivo_avulso_forcado)
 
-    def iniciar_fatura(self, ait: str) -> None:
-        a = self._posicionar(f"/autos/{ait}")
-        botao = a.locator("#faturar")
-        if not botao.count():
-            raise JaFaturado("Portal não oferece a opção de faturar (auto já faturado).")
-        botao.click()
-        a.wait_for_load_state("domcontentloaded")
-        self._checar_disponivel(a)
-        if a.locator("#ja-faturado").count():
-            raise JaFaturado("Portal informa que o auto já foi faturado.")
-
-    def preencher_formulario(self, ctx: Contexto) -> str:
-        """Preenche o formulário PADRÃO ou AVULSO e devolve o número da fatura criada."""
-        auto, cls = ctx.auto, ctx.classificacao
-        a = self._posicionar(f"/faturas/nova?ait={auto.ait}")
-        if a.locator("#ja-faturado").count():
-            raise JaFaturado("Portal informa que o auto já foi faturado.")
-        a.select_option("#tipo", cls.tipo.value)
-        if cls.tipo is TipoFaturamento.PADRAO:
-            a.select_option("#contrato", cls.contrato.numero)
+    def contrato(self, auto: str, acao_lct: str) -> dict:
+        if acao_lct == "OK":
+            return {"situacao": "PROCESSAR", "resultado": "SEM_ALTERACAO"}
+        t = self._aba_temp(f"/multas/{self.detalhes_id[auto]}")
+        if not t.locator("#abrir-contrato").count():
+            return {"situacao": "ERRO", "resultado_planilha": "Auto sem contrato", "erro": "AUTO_SEM_CONTRATO"}
+        url_contrato = t.locator("#abrir-contrato").get_attribute("href")
+        self._abrir(t, url_contrato)
+        status = t.locator("#lct-status").inner_text().strip()
+        if acao_lct == "LANCAR":
+            if status == "LANCADO":
+                return {"situacao": "PROCESSAR", "resultado": "JA_COM_LCT"}
+            t.click("#lancar-lcto")
+            esperado, ok = "LANCADO", "LCT_LANCADO"
         else:
-            a.fill("#nome", cls.contrato.cliente)
-            a.fill("#documento", cls.contrato.documento)
-            a.fill("#email", cls.contrato.email)
-        a.fill("#valor", f"{auto.valor:.2f}")
-        ctx.vencimento = a.input_value("#vencimento")
-        a.fill("#descricao", f"Auto {auto.ait} · {auto.infracao} · {auto.orgao}")
-        try:
-            a.click("#salvar-fatura")
-            a.wait_for_load_state("domcontentloaded")
-        except PWTimeout as exc:
-            # Sem resposta não dá para saber se a fatura foi criada; repetir poderia duplicar
-            # a cobrança. Por isso timeout no envio vira erro definitivo, sem nova tentativa.
-            raise ErroAutomacao("Sem resposta ao salvar a fatura — conferir manualmente antes de repetir.") from exc
-        # Se o portal já redirecionou para /faturas/FT-xxxx, a fatura FOI criada, mesmo que a
-        # tela de confirmação tenha falhado ao carregar. Pegamos o número pela URL em vez de
-        # repetir o envio (o que geraria uma fatura duplicada).
-        if "/faturas/FT-" in a.url:
-            return a.url.rsplit("/", 1)[-1].split("?")[0]
-        # Ainda na URL do formulário: o 503 recusou o pedido antes de processar -> seguro repetir.
-        self._checar_disponivel(a)
-        erros = a.locator(".mensagem-erro").all_inner_texts()
-        if erros:
-            raise ErroAutomacao("Portal recusou a fatura: " + " | ".join(erros))
-        numero = a.locator("#numero-fatura")
-        if not numero.count():
-            raise ErroAutomacao("Tela de confirmação da fatura não apareceu.")
-        return numero.inner_text().strip()
+            if status == "NAO_LANCADO":
+                return {"situacao": "PROCESSAR", "resultado": "JA_SEM_LCT"}
+            t.click("#cancelar-lcto")
+            esperado, ok = "NAO_LANCADO", "LCT_CANCELADO"
+        self._carregou(t)
+        if not t.locator("#lct-status").count():
+            self._abrir(t, url_contrato)  # a tela não carregou: reabrir para CONFERIR (só leitura)
+        confirmado = t.locator("#lct-status").count() and t.locator("#lct-status").inner_text().strip() == esperado
+        if not confirmado:
+            # Clicou, mas não deu para confirmar: o Lcto pode ou não ter sido alterado.
+            return {"situacao": "ERRO", "resultado": "LCT_INDETERMINADO",
+                    "resultado_planilha": "Lcto Pendente de Confirmação | Verificar contrato antes de repetir"}
+        return {"situacao": "PROCESSAR", "resultado": ok}
 
-    def gerar_boleto(self, ctx: Contexto) -> Path:
-        a = self._posicionar(f"/faturas/{ctx.fatura}")
-        a.click("#gerar-boleto")
-        a.wait_for_load_state("domcontentloaded")
-        self._checar_disponivel(a)
-        if not a.locator("#linha-digitavel").count():
-            raise ErroAutomacao("Boleto não foi exibido após a geração.")
-        destino = self.cfg.pasta_boletos / f"boleto_{ctx.fatura}_{ctx.auto.ait}.pdf"
-        self._salvar_pdf(a.content(), destino)
-        return destino
+    def faturamento(self, auto: str, codigo_cliente: str, tipo_faturamento: str, filial_emissao: str,
+                    filial_financeira: str, banco_fatura: str, tratamento_avulso: str) -> dict:
+        t = self._aba_temp(f"/faturamento?multa={self.detalhes_id[auto]}")
+        t.select_option("#tipo", tipo_faturamento)
+        if tipo_faturamento == "PADRAO":
+            t.fill("#codigo", codigo_cliente)
+            t.select_option("#filial-emissao", filial_emissao)
+        else:
+            t.select_option("#item", ITEM_AVULSO[tratamento_avulso])
+        t.select_option("#filial-financeira", filial_financeira)
+        t.select_option("#banco", banco_fatura)
+        t.click("#gerar-fatura")
+        self._carregou(t)
+        if t.locator("#nenhum-registro").count():
+            return {"situacao": "ERRO", "resultado_planilha": "Registro Inexistente",
+                    "erro": "CLIENTE_NAO_ENCONTRADO", "fallback_avulso": True}
+        erros = t.locator(".mensagem-erro").all_inner_texts()
+        if erros:  # o sistema recusou antes de gravar: estado conhecido
+            return {"situacao": "ERRO", "resultado_planilha": "Falha ao Processar Faturamento | " + " | ".join(erros)}
+        if "/faturas/FT-" in t.url:
+            # A fatura foi criada. O número vem da URL, mesmo se a tela não terminar de carregar.
+            return {"situacao": "PROCESSAR", "fatura": t.url.rsplit("/", 1)[-1].split("?")[0]}
+        return {"situacao": "ERRO", "resultado": "FATURAMENTO_INDETERMINADO",
+                "resultado_planilha": "Faturamento Pendente de Confirmação | Verificar antes de repetir"}
 
-    def anexar_boleto(self, ctx: Contexto) -> None:
-        a = self._posicionar(f"/faturas/{ctx.fatura}")
-        a.set_input_files("#arquivo-boleto", ctx.boleto_pdf)
-        a.click("#enviar-anexo")
-        a.wait_for_load_state("domcontentloaded")
-        self._checar_disponivel(a)
-        if a.locator("#boleto-anexado").inner_text().strip() != "sim":
-            msg = a.locator("#mensagem").inner_text() if a.locator("#mensagem").count() else "sem mensagem"
-            raise ErroAutomacao(f"Anexo não confirmado pelo portal ({msg}).")
+    def gerar_boleto(self, auto: str, fatura: str) -> dict:
+        t = self._aba_temp(f"/faturas/{fatura}")
+        t.click("#gerar-boleto")
+        self._carregou(t)
+        if not t.locator("#linha-digitavel").count():
+            self._abrir(t, f"/faturas/{fatura}/previa")  # reabrir a prévia é só leitura
+        if not t.locator("#linha-digitavel").count():
+            return {"situacao": "ERRO", "resultado": "BOLETO_INDETERMINADO",
+                    "resultado_planilha": "Boleto Pendente de Confirmação"}
+        return {"situacao": "PROCESSAR"}
 
-    # ------------------------------------------------------------ evidências
-    def _salvar_pdf(self, html: str, destino: Path) -> None:
-        # page.pdf() só funciona em modo headless; um navegador headless dedicado
-        # permite gerar o PDF mesmo quando a demo roda com a janela visível.
-        if self._pdf_browser is None:
+    def salvar_pdf(self, auto: str, fatura: str) -> dict:
+        t = self.temp
+        destino = self.cfg.pasta_boletos / f"boleto_{auto}_{fatura}.pdf"
+        existia = destino.exists()
+        if self._pdf_browser is None:  # page.pdf() exige headless; funciona mesmo com a demo visível
             self._pdf_browser = self.pw.chromium.launch(headless=True)
         pagina = self._pdf_browser.new_page()
         try:
-            pagina.set_content(html, wait_until="domcontentloaded")
+            pagina.set_content(t.content(), wait_until="domcontentloaded")
             pagina.pdf(path=str(destino), format="A4")
         finally:
             pagina.close()
+        conteudo = destino.read_bytes() if destino.exists() else b""
+        valido = conteudo.startswith(b"%PDF") and len(conteudo) > 1000
+        return {"situacao": "PROCESSAR" if valido else "ERRO", "auto": auto, "caminho_pdf": str(destino),
+                "pdf_validado": valido, "arquivo_novo_confirmado": not existia}
 
+    def finalizar_boleto(self, auto: str, fatura: str) -> dict:
+        t = self.temp
+        t.click("#finalizar-boleto")
+        self._carregou(t)
+        if not t.locator("#boleto-finalizado").count():
+            self._abrir(t, f"/faturas/{fatura}")
+        if t.locator("#boleto-finalizado").inner_text().strip() != "sim":
+            return {"situacao": "ERRO", "resultado": "FINALIZACAO_INDETERMINADA",
+                    "resultado_planilha": "Boleto Pendente de Finalização"}
+        return {"situacao": "PROCESSAR"}
+
+    def anexo(self, auto: str, caminho_boleto: str) -> dict:
+        t = self._aba_temp(f"/multas/{self.detalhes_id[auto]}/email")
+        nome = Path(caminho_boleto).name
+        if t.locator("#anexo-atual").inner_text().strip() == nome:
+            return {"situacao": "PROCESSAR", "resultado": "JA_ANEXADO", "boleto_encontrado": True}
+        t.set_input_files("#arquivo-boleto", caminho_boleto)
+        t.click("#incluir-anexo")
+        self._carregou(t)
+        if not t.locator("#anexo-atual").count():
+            self._abrir(t, f"/multas/{self.detalhes_id[auto]}/email")
+        if t.locator("#anexo-atual").inner_text().strip() != nome:
+            msg = t.locator("#mensagem").inner_text() if t.locator("#mensagem").count() else ""
+            return {"situacao": "ERRO", "resultado_planilha": f"Falha ao Anexar Boleto | {msg}".rstrip(" |")}
+        return {"situacao": "PROCESSAR", "resultado": "ANEXO_OK", "boleto_encontrado": True}
+
+    def email(self, auto: str) -> dict:
+        t = self.temp
+        para = t.locator("#EmailPara").input_value()
+        if "@" not in para:
+            return {"situacao": "ERRO", "resultado_planilha": "Falha no Email | Antes do envio | destinatário inválido"}
+        t.click("#enviar-email")
+        try:
+            t.locator("#email-enviado").wait_for(timeout=self.cfg.timeout_envio_ms)
+        except PWTimeout:
+            # O clique em Enviar aconteceu e não veio confirmação. Repetir pode mandar
+            # o mesmo boleto duas vezes ao cliente: a fila para para conferência.
+            return {"situacao": "ERRO", "resultado": "ENVIO_EMAIL_INDETERMINADO",
+                    "resultado_planilha": "Email Pendente de Confirmação | Verificar no sistema antes de repetir"}
+        self._fechar_temp()
+        return {"situacao": "PROCESSAR", "resultado": "EMAIL_OK", "email_enviado": True,
+                "resultado_planilha": "Boleto Gerado e Enviado"}
+
+    def recuperar_ambiente(self, auto: str = "") -> dict:
+        if auto:  # print da tela como evidência antes de limpar o ambiente
+            self.capturar_tela(self.cfg.pasta_evidencias / f"{auto}_{time.strftime('%H%M%S')}.png")
+        self._fechar_temp()
+        try:
+            self._abrir(self.multas, "/multas")
+            ok = self.multas.locator("#campo-auto").count() == 1
+        except Exception:  # noqa: BLE001
+            ok = False
+        return {"situacao": "PRONTO" if ok else "ERRO", "multas_ok": ok}
+
+    # ------------------------------------------------------------------ evidências
     def capturar_tela(self, destino: Path) -> Path | None:
-        alvo = self.aba_auto if self.aba_auto and not self.aba_auto.is_closed() else self.page
+        alvo = self.temp if self.temp and not self.temp.is_closed() else self.multas
         try:
             alvo.screenshot(path=str(destino), full_page=True)
             return destino

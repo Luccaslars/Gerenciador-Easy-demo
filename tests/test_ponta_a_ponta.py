@@ -9,27 +9,34 @@ import pytest
 
 pytest.importorskip("playwright")
 
+from openpyxl import load_workbook  # noqa: E402
+
 from faturamento.cli import gerar_planilha  # noqa: E402
 from faturamento.config import Config  # noqa: E402
-from faturamento.modelos import Status  # noqa: E402
-from faturamento.pipeline import executar  # noqa: E402
+from faturamento.controlador import FilaBloqueada, executar  # noqa: E402
+from faturamento.diario import Diario  # noqa: E402
 from portal_demo.app import criar_app  # noqa: E402
 
 ESPERADO = {
-    "AIT-90001": Status.CONCLUIDO, "AIT-90002": Status.CONCLUIDO, "AIT-90003": Status.CONCLUIDO,
-    "AIT-90004": Status.CONCLUIDO, "AIT-90005": Status.CONCLUIDO,
-    "AIT-90006": Status.PENDENCIA,    # nenhum contrato cobre a data
-    "AIT-90007": Status.CONCLUIDO,
-    "AIT-90008": Status.JA_FATURADO,
-    "AIT-90009": Status.CONCLUIDO,    # tentativa anterior com erro -> pode repetir
-    "AIT-90010": Status.PENDENCIA,    # placa sem contratos
-    "AIT-90011": Status.CONCLUIDO, "AIT-90012": Status.CONCLUIDO,
-    "AIT-99999": Status.PENDENCIA,    # AIT inexistente
+    "AUTO-0001": ("Concluída", "Boleto Gerado e Enviado"),
+    "AUTO-0002": ("Concluída", "Boleto Gerado e Enviado"),   # lança o Lcto antes
+    "AUTO-0003": ("Concluída", "Boleto Gerado e Enviado"),   # avulso (sem contrato)
+    "AUTO-0004": ("Concluída", "Boleto Gerado e Enviado"),   # filial avulsa: cancela o Lcto
+    "AUTO-0005": ("Concluída", "Boleto Gerado e Enviado"),   # registro inexistente -> avulso
+    "AUTO-0006": ("Já faturado", "Já Faturado"),
+    "AUTO-0007": ("Já faturado", "Avulso Faturado em Lote"),
+    "AUTO-0008": ("Erro", "Boleto Titulo"),
+    "AUTO-0009": ("Verificar", "Mais de um Resultado"),
+    "AUTO-0010": ("Verificar", "Verificar Cadastro"),
+    "AUTO-0011": ("Erro", "Verificar Filial | NOVA-FILIAL"),
+    "AUTO-0012": ("Concluída", "Boleto Gerado e Enviado"),
+    "AUTO-0014": ("Dados insuficientes", "Auto ou Placa ausente ou inválido"),
+    "AUTO-0015": ("Fazer manualmente", "Código ou E-mail ausente ou inválido"),
 }
 
 
-def subir(instabilidade, chance_popup, seed):
-    app = criar_app(instabilidade=instabilidade, chance_popup=chance_popup, seed=seed)
+def subir(**kw):
+    app = criar_app(**kw)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         porta = s.getsockname()[1]
@@ -43,33 +50,63 @@ def subir(instabilidade, chance_popup, seed):
     return app, f"http://127.0.0.1:{porta}"
 
 
-def rodar(url, tmp_path, **cfg):
-    planilha = gerar_planilha(tmp_path / "fila.xlsx")
-    config = Config(url_portal=url, pasta_saida=tmp_path / "saida", espera_base_s=0.05, **cfg)
-    return config, executar(planilha, config)
+def resultado(caminho):
+    ws = load_workbook(caminho).active
+    return {r[0]: (r[4], r[5]) for r in ws.iter_rows(min_row=2, values_only=True)}
+
+
+def cfg(url, tmp_path):
+    return Config(url_portal=url, pasta_saida=tmp_path / "saida", espera_base_s=0.1, timeout_envio_ms=1500)
 
 
 @pytest.mark.e2e
-def test_portal_estavel_todos_os_cenarios(tmp_path):
-    _, url = subir(instabilidade=0, chance_popup=1.0, seed=1)  # popup em TODAS as telas
-    cfg, resumo = rodar(url, tmp_path)
-    assert {r.ait: r.status for r in resumo.resultados} == ESPERADO
-    for r in resumo.resultados:
-        if r.status is Status.CONCLUIDO:
-            assert (cfg.pasta_boletos / f"boleto_{r.fatura}_{r.ait}.pdf").read_bytes().startswith(b"%PDF")
-            assert (cfg.pasta_emails / f"{r.ait}_{r.fatura}.eml").exists()
+def test_todos_os_cenarios_com_popup_em_toda_tela(tmp_path):
+    app, url = subir(instabilidade=0, chance_popup=1.0, seed=1)
+    c = cfg(url, tmp_path)
+    resumo = executar(gerar_planilha(tmp_path / "fila.xlsx"), c)
+    assert not resumo.lote.interrompido
+    assert resultado(resumo.planilha) == ESPERADO
+
+    db = app.config["DB"]
+    m = {x["auto"]: x for x in db["multas"]}
+    assert m["AUTO-0002"]["lct"] is True and m["AUTO-0004"]["lct"] is False and m["AUTO-0005"]["lct"] is False
+    tipos = {f["auto"]: (f["tipo"], f["item"]) for f in db["faturas"]}
+    assert tipos["AUTO-0004"] == ("AVULSO", "Desconto Especial (-)")
+    assert tipos["AUTO-0005"] == ("AVULSO", "Taxa Administrativa (+)")
+    assert len(db["emails"]) == 6 and len(list(c.pasta_boletos.glob("*.pdf"))) == 6
+
+    # Segunda rodada: concluídos viram "Já processado"; erros registrados podem repetir
+    app.config["DB"] = __import__("portal_demo.dados", fromlist=["x"]).estado_inicial()
+    segunda = resultado(executar(gerar_planilha(tmp_path / "fila2.xlsx"), c).planilha)
+    assert segunda["AUTO-0001"][0] == "Já processado" and segunda["AUTO-0008"][0] == "Erro"
 
 
 @pytest.mark.e2e
-def test_portal_instavel_nao_duplica_fatura(tmp_path):
-    app, url = subir(instabilidade=0.2, chance_popup=0.5, seed=42)  # ~1 em cada 5 requisições falha
-    _, resumo = rodar(url, tmp_path, max_tentativas=4)
+def test_estado_incerto_para_a_fila_e_bloqueia_ate_conferencia(tmp_path):
+    _, url = subir(instabilidade=0, chance_popup=0, seed=1)
+    c = cfg(url, tmp_path)
+    resumo = executar(gerar_planilha(tmp_path / "fila.xlsx", incerto=True), c)
+    assert resumo.lote.interrompido and resumo.lote.motivo == "ESTADO_INDETERMINADO"
+    res = resultado(resumo.planilha)
+    assert res["AUTO-0013"][0] == "Erro" and "Pendente de Confirmação" in res["AUTO-0013"][1]
+    assert res["AUTO-0005"][0] == "Pendente"  # depois da interrupção, nada mais roda
 
-    # Itens que não esgotaram as tentativas chegam ao mesmo resultado do portal estável
-    for r in resumo.resultados:
-        if r.status is not Status.ERRO:
-            assert r.status is ESPERADO[r.ait], r.mensagem
+    with pytest.raises(FilaBloqueada):
+        executar(gerar_planilha(tmp_path / "fila2.xlsx", incerto=True), c)
+    d = Diario(c.banco)
+    assert d.confirmar_recuperacao("AUTO-0013", "conferido")
+    d.fechar()
+    assert not executar(gerar_planilha(tmp_path / "fila3.xlsx", incerto=True), c).lote.interrompido
 
-    # E, principalmente: nenhuma falha de rede pode gerar cobrança duplicada
-    faturas_por_auto = Counter(f["ait"] for f in app.config["DB"]["faturas"])
-    assert max(faturas_por_auto.values()) == 1, faturas_por_auto
+
+@pytest.mark.e2e
+def test_paginas_instaveis_nao_duplicam_nada(tmp_path):
+    app, url = subir(instabilidade=0.15, chance_popup=0.5, seed=42)
+    resumo = executar(gerar_planilha(tmp_path / "fila.xlsx"), cfg(url, tmp_path))
+    res = resultado(resumo.planilha)
+    for auto, (status, _) in res.items():
+        if status not in ("Pendente", "Erro"):  # o que terminou, terminou igual ao portal estável
+            assert status == ESPERADO[auto][0], auto
+    db = app.config["DB"]
+    assert max(Counter(f["auto"] for f in db["faturas"]).values()) == 1
+    assert max(Counter(e["auto"] for e in db["emails"]).values(), default=1) == 1

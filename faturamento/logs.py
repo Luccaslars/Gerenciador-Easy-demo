@@ -6,7 +6,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-CAMPOS_EXTRAS = ("ait", "linha", "etapa", "tentativa", "status", "duracao_s", "fatura", "tipo")
+CAMPOS_EXTRAS = ("ait", "linha", "status", "etapa", "fatura", "tipo", "estado_diario", "etapas")
 
 
 class FormatoJson(logging.Formatter):

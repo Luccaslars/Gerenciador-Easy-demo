@@ -2,16 +2,18 @@
 
 [![testes](https://github.com/Luccaslars/faturamento-automation-demo/actions/workflows/testes.yml/badge.svg)](https://github.com/Luccaslars/faturamento-automation-demo/actions)
 
-Versão pública de uma automação que roda **em produção** na locadora de veículos onde trabalho.
-Ela pega uma fila de autos de infração (multas) numa planilha, descobre quem deve pagar cada
-uma, emite a fatura no sistema web, gera e anexa o boleto, envia por e-mail e devolve o
-resultado linha a linha.
+Versão pública de uma automação que roda **em produção** na locadora de veículos onde trabalho
+(o "Faturamento 4"). Ela recebe uma planilha de autos de infração, pesquisa cada um no sistema
+web da locadora, decide se a multa é cobrada pelo contrato (**PADRÃO**) ou à parte (**AVULSO**),
+acerta o lançamento no contrato, emite a fatura, gera, salva e finaliza o boleto, anexa e envia
+por e-mail, e grava o resultado linha a linha.
 
-> **Sobre esta versão:** o sistema web, os clientes, as placas e os valores são **fictícios**.
-> O portal "FrotaDemo" incluído aqui imita os obstáculos do sistema real (popups, nova guia,
-> formulários diferentes por tipo, instabilidade) para a automação poder ser executada por
-> qualquer pessoa. A arquitetura, as regras de controle e as decisões de engenharia são as
-> mesmas da versão em produção.
+> **Sobre esta versão:** o sistema web, as filiais, os bancos, os clientes e as placas são
+> **fictícios**. O portal "FrotaDemo" incluído aqui reproduz as telas e os obstáculos do sistema
+> real (grade de multas, Detalhes em outra aba, lançamento no contrato, faturamento por código de
+> cliente, prévia do boleto, e-mail com anexo, popups, páginas que falham ao carregar) para
+> qualquer pessoa poder executar a automação. **A sequência de etapas, as regras de classificação
+> e as regras de segurança são as mesmas da versão em produção.**
 
 ## Na vida real
 
@@ -20,11 +22,12 @@ resultado linha a linha.
 | Volume de faturamento | **~2.000 a 3.000 itens/mês** |
 | Execuções somando faturamento e despesas | **~5.000 a 7.000/mês** |
 | Antes | Processo 100% manual, item a item |
-| Evolução | Power Automate Desktop → arquitetura híbrida → **Python + Playwright** (versão atual, "Faturamento 4") |
+| Evolução | Power Automate Desktop → híbrido PAD + Python → **Python + Playwright** |
+| Como roda hoje | Dentro do **Gerenciador Easy**, um app desktop (PySide6) que fiz para a equipe: seleciona a planilha, mostra a fila, executa com um widget de progresso (Pausar/Parar entre registros) e é distribuído como instalador com Chromium embutido |
 
 Comecei como Auxiliar Administrativo fazendo esse processo à mão. Automatizei primeiro no
 Power Automate Desktop e, conforme o volume e os casos especiais cresceram, reconstruí tudo em
-Python + Playwright para ter controle de estado, testes e logs de verdade.
+Python + Playwright para ter controle de estado, testes e histórico.
 
 ## Rodar em 1 comando
 
@@ -32,172 +35,179 @@ Python + Playwright para ter controle de estado, testes e logs de verdade.
 pip install -r requirements.txt
 python -m playwright install chromium
 
-python -m faturamento demo            # roda em segundo plano (headless)
-python -m faturamento demo --visivel --lento 300   # abre o navegador para ver a automação trabalhando
+python -m faturamento demo                        # roda em segundo plano
+python -m faturamento demo --visivel --lento 300  # abre o navegador para ver a automação trabalhando
 ```
 
-O comando `demo` sobe o portal fictício, gera uma planilha com 13 autos e processa a fila.
-Saída típica (o portal simula ~8% de falhas de rede):
+O `demo` sobe o portal fictício, gera uma planilha com 14 linhas e processa a fila:
 
 ```text
-12:26:32 INFO    [AIT-90012] Item 12/13
-12:26:32 WARNING [AIT-90012] Início da Fatura       Portal respondeu 'serviço indisponível'. — nova tentativa em 0.5s
-12:26:36 INFO    [AIT-90012] CONCLUIDO: Faturado (PADRAO), boleto anexado e e-mail enviado.
-12:26:36 INFO    [AIT-99999] Item 13/13
-12:26:36 WARNING [AIT-99999] PENDENCIA: Auto AIT-99999 não localizado no portal — conferir o número na planilha.
+12:50:24 INFO    [AUTO-0001] Concluída [PADRAO]: Boleto Gerado e Enviado
+12:50:26 INFO    [AUTO-0002] Concluída [PADRAO]: Boleto Gerado e Enviado
+12:50:27 INFO    [AUTO-0003] Concluída [AVULSO]: Boleto Gerado e Enviado
+12:50:28 INFO    [AUTO-0004] Concluída [AVULSO]: Boleto Gerado e Enviado
+12:50:31 INFO    [AUTO-0005] Concluída [AVULSO] (Registro Inexistente no PADRÃO → refeito como AVULSO): Boleto Gerado e Enviado
+12:50:31 INFO    [AUTO-0006] Já faturado: Já Faturado
+12:50:32 INFO    [AUTO-0007] Já faturado: Avulso Faturado em Lote
+12:50:32 WARNING [AUTO-0008] PESQUISA               Erro: Boleto Titulo
+12:50:32 WARNING [AUTO-0009] Verificar: Mais de um Resultado
+12:50:32 WARNING [AUTO-0010] Verificar: Verificar Cadastro
+12:50:32 WARNING [AUTO-0011] CLASSIFICACAO          Erro: Verificar Filial | NOVA-FILIAL
+12:50:36 INFO    [AUTO-0012] Concluída [PADRAO]: Boleto Gerado e Enviado
 
-────────────────────────────────────────────────────────────
  RESUMO DA EXECUÇÃO
-────────────────────────────────────────────────────────────
-  CONCLUIDO      8
-  JA_FATURADO    1
-  PENDENCIA      3
-  ERRO           1
-  TOTAL         13
-
-  Duração: 25s  ·  Tempo manual estimado poupado: 48 min  (6 min/item)
+  Concluída                6
+  Já faturado              2
+  Erro                     2
+  Verificar                2
+  Dados insuficientes      1
+  Fazer manualmente        1
 ```
 
-Rode `demo` de novo na mesma pasta: os 8 concluídos são pulados (histórico em SQLite) e só o
-item com **ERRO** é tentado de novo.
+Para ver a regra mais importante, a de **parar quando não há certeza**:
 
-> O tempo poupado é uma estimativa: itens concluídos × minutos que o processo manual leva
-> (parâmetro `minutos_manuais_por_item`).
+```bash
+python -m faturamento demo --incerto   # um Auto cujo envio de e-mail não confirma: a fila para
+python -m faturamento demo             # recusada: há um Auto aguardando conferência
+python -m faturamento conferir AUTO-0013 "conferido no sistema: e-mail não saiu"
+python -m faturamento demo --incerto   # volta a rodar; AUTO-0013 fica bloqueado (Já processado)
+```
 
 ## O fluxo
 
 ```mermaid
-flowchart LR
-    A[Planilha .xlsx] --> B[Pesquisar Auto<br/>abre em nova guia]
-    B --> C[Ler Auto<br/>+ contratos do veículo]
-    C --> D{Classificar<br/>Faturamento}
-    D -- contrato corporativo --> E1[Formulário PADRÃO]
-    D -- locação avulsa --> E2[Formulário AVULSO]
-    D -- sem contrato / conflito --> P[PENDÊNCIA<br/>análise humana]
-    E1 --> F[Gerar Boleto PDF]
-    E2 --> F
-    F --> G[Anexar Boleto]
-    G --> H[Enviar E-mail]
-    H --> R[(Gravar resultado<br/>planilha + SQLite)]
-    P --> R
+flowchart TD
+    P[PREPARAÇÃO<br/>login e avisos] --> A[PESQUISA na grade de multas]
+    A -- não encontrado / duplicado --> V[Verificar]
+    A -- já faturado / faturado em lote --> J[Já faturado]
+    A -- receita 'Título' --> E[Erro]
+    A -- ok: filial, contrato, Lcto --> C{CLASSIFICAÇÃO<br/>por filial}
+    C -- filial não mapeada --> E
+    C -- com contrato --> PD[PADRÃO<br/>precisa do Lcto]
+    C -- sem contrato / filial avulsa --> AV[AVULSO<br/>não pode ter Lcto]
+    PD --> CT[CONTRATO<br/>lança o Lcto se faltar]
+    AV --> CT2[CONTRATO<br/>cancela o Lcto se houver]
+    CT --> F[FATURAMENTO<br/>por código do cliente]
+    F -- Registro Inexistente --> R[Reclassifica como AVULSO] --> CT2
+    CT2 --> FA[FATURAMENTO AVULSO<br/>taxa ou desconto]
+    F --> B[GERAR BOLETO → SALVAR PDF → FINALIZAR]
+    FA --> B
+    B --> AN[ANEXO] --> EM[E-MAIL] --> G[(GRAVAR RESULTADO)]
 ```
 
-| Portal fictício | |
+| | |
 |---|---|
-| ![Popup aleatório](docs/img/01-popup.png) | ![Auto e contratos](docs/img/02-auto-e-contratos.png) |
-| ![Formulário padrão](docs/img/03-formulario-padrao.png) | ![Boleto](docs/img/04-boleto.png) |
+| ![Grade de multas](docs/img/01-grade-multas.png) | ![Lcto no contrato](docs/img/02-lcto-contrato.png) |
+| ![Faturamento padrão](docs/img/03-faturamento-padrao.png) | ![Prévia do boleto](docs/img/04-previa-boleto.png) |
 
-## Cenários cobertos
+## A regra de classificação
 
-| AIT | Situação | Resultado esperado |
+A grade de multas já informa se o Auto tem **contrato** e se a multa já foi **lançada no
+contrato (Lcto)**. A regra combina isso com a configuração da **filial** do Auto
+([`regras.py`](faturamento/regras.py), função pura, testada sem navegador):
+
+| Situação | Tipo | O que fazer com o Lcto |
 |---|---|---|
-| 90001, 90002, 90011… | Contrato corporativo vigente na data | **CONCLUIDO** – fatura PADRÃO |
-| 90003 | Veículo trocou de cliente; infração no 2º contrato | **CONCLUIDO** – escolhe o contrato do período certo |
-| 90012 | Infração no último dia do contrato | **CONCLUIDO** – limite inclusivo |
-| 90004, 90005, 90007 | Locação avulsa (pessoa física) | **CONCLUIDO** – fatura AVULSA |
-| 90008 | Já faturado no portal | **JA_FATURADO** – pulado sem erro |
-| 90009 | Tentativa anterior terminou em erro | **CONCLUIDO** – pode ser repetido |
-| 90006 | Nenhum contrato cobre a data | **PENDENCIA** |
-| 90010 | Placa sem nenhum contrato | **PENDENCIA** |
-| 99999 | AIT não existe | **PENDENCIA** |
+| Filial configurada como avulsa | AVULSO | cancelar se houver |
+| Sem contrato | AVULSO | cancelar se houver |
+| Com contrato | PADRÃO | lançar se faltar |
+| PADRÃO deu "Registro Inexistente" | refaz como AVULSO | cancelar o que foi lançado |
+| Filial fora da configuração | Erro "Verificar Filial" | – |
 
-## Decisões de engenharia
+A filial também define filial de emissão, filial financeira, banco e se o avulso leva **taxa
+administrativa** ou **desconto**.
 
-**Cada erro tem um tratamento.** A falha não é tratada sempre igual:
+## A regra de segurança: na dúvida, parar
 
-| Tipo | Exemplo | O que a automação faz |
-|---|---|---|
-| `ErroTransitorio` | 503, lentidão, timeout ao abrir uma página | Repete **a etapa** com espera crescente (0,5s → 1s → 2s) |
-| `Pendencia` | Sem contrato vigente, AIT inexistente | Não repete: marca para análise humana |
-| `JaFaturado` | Auto já cobrado | Pula, sem erro |
-| `ErroAutomacao` | Portal recusou o formulário | Marca ERRO, salva print da tela, segue a fila |
-
-**Não cobrar duas vezes.** Repetir um clique em "Salvar fatura" pode gerar cobrança duplicada.
+Uma automação financeira que erra **em silêncio** é pior que nenhuma. Repetir uma ação às cegas
+pode lançar a multa duas vezes no contrato, faturar duas vezes ou mandar dois e-mails ao cliente.
 Por isso:
-- se o portal **já redirecionou** para `/faturas/FT-xxxx`, a fatura foi criada e o número é
-  lido da URL, **mesmo que a tela de confirmação tenha falhado ao carregar**;
-- se o envio fica sem resposta (timeout), o item vai para ERRO **sem** nova tentativa: não dá
-  para saber se a fatura foi criada;
-- só o 503 na própria URL do formulário (pedido recusado antes de ser processado) é repetido.
 
-Esse bug apareceu de verdade durante o desenvolvimento desta demo e virou um teste: o
-`test_portal_instavel_nao_duplica_fatura` roda a fila com **20% das requisições falhando** e
-confere que nenhum auto tem duas faturas.
+| Situação | O que acontece |
+|---|---|
+| Resultado conhecido (Verificar, Já faturado, erro de cadastro) | Grava a linha, **recupera o ambiente** (fecha abas, volta à grade) e segue a fila |
+| Estado incerto: a ação pode ter acontecido mas não foi confirmada | Grava a linha e **para a fila inteira**. O Auto fica bloqueado até alguém conferir no sistema (`conferir`) |
+| Exceção numa etapa que altera dados | Mesmo tratamento: não dá para saber o que aconteceu, então para |
+| Ambiente não volta a um estado conhecido depois de um erro | Para a fila: o próximo item não pode herdar uma tela suja |
+| Resultado não gravado na planilha | Para a fila |
 
-**Controle de estado.** Se uma etapa falha, as seguintes não rodam para aquele item: não se
-anexa boleto de fatura que não existe. Depois de qualquer erro o navegador volta a um estado
-conhecido (fecha a guia do auto, volta ao painel) para o próximo item não herdar o problema.
+**O que é repetido automaticamente:** só **abrir uma página** (até 3 vezes, esperando 1s e
+depois 2s), porque abrir de novo não altera nada. Cliques que lançam, faturam, finalizam ou
+enviam **nunca** são repetidos. Quando a tela não carrega depois de um desses cliques, a
+automação **reabre a página só para conferir** se a ação aconteceu. Exemplo: o número da fatura
+é lido da URL de destino, mesmo que a tela de confirmação falhe ao carregar.
 
-**Etapas que se reposicionam.** Cada etapa garante que está na tela certa antes de agir
-(`_posicionar`). É isso que permite repetir uma etapa isolada depois de uma falha, sem
-recomeçar o item do zero.
+**Diário em SQLite** ([`diario.py`](faturamento/diario.py)): o Auto é marcado `EM_ANDAMENTO`
+**antes** de começar. Se o processo cair no meio, ele não é repetido sem conferência.
 
-**Resultado linha a linha.** A planilha de saída é salva depois de **cada** item, e a original
-nunca é alterada. Se a execução cair no meio, nada do que já foi feito se perde.
+| Estado | Pode repetir? |
+|---|---|
+| `CONCLUIDO`, `JA_FATURADO` | não |
+| `ERRO_REGISTRADO` (erro com estado conhecido) | **sim**, recomeça pela pesquisa, que devolve "Já Faturado" se o sistema já faturou |
+| `EM_ANDAMENTO`, `RESULTADO_PENDENTE`, `RECUPERACAO_PENDENTE` | não, e **nenhuma fila nova começa** até a conferência |
+| `RECUPERACAO_CONFIRMADA` | não |
 
-**Idempotência com SQLite.** O histórico registra cada item. Numa nova execução, itens
-concluídos são pulados e itens com erro são tentados de novo.
+O teste `test_paginas_instaveis_nao_duplicam_nada` roda a fila com 15% das páginas falhando ao
+carregar e confere que nenhum Auto ficou com duas faturas ou dois e-mails.
 
-**Popups em qualquer tela.** Um `locator_handler` registrado no contexto do navegador fecha o
-comunicado sempre que ele aparece, inclusive nas guias novas, sem `if` espalhado pelo código.
+## Planilha
 
-**Seletores em um lugar só.** Todo clique e seletor fica em `portal.py` (Page Object). A regra
-de negócio (`classificacao.py`) é uma função pura, testada sem navegador.
+- Colunas obrigatórias **Auto, Placa, Código, E-mail**, reconhecidas pelo nome e em qualquer
+  posição (acentos, maiúsculas e pontuação ignorados: "Auto de Infração", "Código do Cliente"…).
+- Coluna ausente, cabeçalho repetido ou Auto repetido **bloqueiam** a importação.
+- Fórmula numa coluna de identificação **não é aceita**: a linha fica inválida.
+- Linhas sem Auto/Placa válidos → **Dados insuficientes**. Sem Código/E-mail → **Fazer manualmente**.
+- A original **nunca é alterada**. O resultado vai para uma cópia com as colunas **Status**,
+  **Resultado** e **Detalhe** (as etapas percorridas), salva depois de **cada** linha.
+- Status possíveis: Concluída, Erro, Já faturado, Já processado, Verificar e Pendente (não executada).
 
-**Observabilidade.** Log em JSON Lines (um evento por linha, com `ait`, `etapa`, `tentativa`,
-`duracao_s`), print da tela em todo ERRO e resumo no final.
-
-## Estrutura
+## Arquitetura
 
 ```text
 faturamento/
-├── cli.py              # comandos: demo, executar, gerar-planilha
-├── pipeline.py         # etapas, retries, controle de estado, orquestração da fila
-├── portal.py           # Page Object: todo o Playwright fica aqui
-├── classificacao.py    # regra PADRÃO × AVULSO × pendência (função pura)
-├── planilha.py         # leitura da fila e gravação linha a linha (openpyxl)
-├── historico.py        # SQLite: idempotência e histórico de execuções
-├── email_simulado.py   # monta o e-mail com o boleto anexado (.eml)
-├── logs.py             # logs estruturados em JSON Lines
-├── erros.py            # hierarquia de erros, que decide o tratamento
-└── modelos.py          # dataclasses e enums
-portal_demo/            # sistema web fictício (Flask) usado como alvo
-tests/                  # regra de negócio, pipeline e ponta a ponta com navegador
+├── fluxo.py          # sequência das etapas e regras de parada; não conhece navegador nem Excel
+├── regras.py         # classificação PADRÃO × AVULSO × ação do Lcto (função pura)
+├── portal.py         # executor das etapas no portal (Playwright): todo seletor fica aqui
+├── planilha.py       # validação da entrada e gravação linha a linha (openpyxl)
+├── diario.py         # SQLite: estados por Auto, bloqueios e pendências
+├── controlador.py    # junta tudo numa execução e produz o resumo
+├── cli.py            # demo, executar, conferir, gerar-planilha
+├── logs.py           # log estruturado em JSON Lines
+└── config.py
+portal_demo/          # sistema web fictício (Flask) usado como alvo
+tests/                # 35 testes: regras, fluxo, diário, planilha e ponta a ponta com navegador
 ```
 
-## Saídas geradas (`saida/`)
-
-| Arquivo | Conteúdo |
-|---|---|
-| `resultado_*.xlsx` | Cópia da planilha com Status, Mensagem, Tipo, Fatura e horário, colorida por status |
-| `boletos/*.pdf` | Boletos gerados (marcados "documento sem valor") |
-| `emails/*.eml` | E-mails prontos, com o boleto anexado (abrem no Outlook/Thunderbird) |
-| `evidencias/*.png` | Print da tela de cada item com ERRO |
-| `logs/*.jsonl` | Log estruturado da execução |
-| `historico.sqlite3` | Histórico de todas as execuções |
+O `fluxo.py` recebe o **executor** (quem faz cada etapa) e o **destino** (onde o resultado é
+gravado) por injeção. Na produção o executor roda cada etapa como um script separado (herança
+da migração do Power Automate Desktop, onde cada subfluxo virou um script). Aqui o executor é o
+`portal.py`, e nos testes é um falso que devolve respostas prontas. A sequência e as regras de
+parada são as mesmas nos três casos.
 
 ## Testes
 
 ```bash
-python -m pytest -v            # 15 testes, incluindo 2 ponta a ponta com navegador
-python -m pytest -m "not e2e"  # só os rápidos (sem navegador)
+python -m pytest -v            # 35 testes, incluindo 3 ponta a ponta com navegador
+python -m pytest -m "not e2e"  # só os rápidos, sem navegador (< 1s)
 ```
 
-## Da versão real para esta
+## Da produção para esta demo
 
 | Produção | Esta demo |
 |---|---|
-| Sistema web real da operação | Portal Flask fictício com os mesmos tipos de obstáculo |
-| Planilha operacional | Planilha gerada com 13 casos de teste |
-| Envio real de e-mail | Arquivo `.eml` idêntico ao que seria enviado |
-| Executado pelo **Gerenciador Easy**, app desktop que fiz para disparar e acompanhar as automações | Linha de comando |
+| Sistema web real da locadora | Portal Flask fictício com as mesmas telas essenciais |
+| Configuração real por filial (filiais, bancos, contas) | Filiais e bancos inventados |
+| Cada etapa roda como subprocesso, conectada a um Chromium persistente | Executor em processo único |
+| App desktop com fila, widget flutuante, Pausar/Parar entre registros, atalho global, notificações, atualização assinada | Linha de comando |
+| Envio pelo próprio sistema | Envio pelo portal fictício |
 
 ## Próximos passos
 
-- Retomar um item com erro **a partir da etapa que falhou** (o número da fatura já fica no histórico)
-- Migrar a automação de **Despesas** para a mesma arquitetura e extrair um núcleo comum
-- Painel web para acompanhar as execuções em tempo real
-- Usar um LLM para pré-analisar as **pendências** e sugerir a resolução ao operador
+- Migrar a automação de **Despesas** para a mesma arquitetura, extraindo um núcleo comum
+  (planilha, login e abas, pesquisa do Auto, popups)
+- Criar do zero a automação de **Cadastro de Multas**
+- Histórico compartilhado entre computadores (hoje é local: um lote roda em uma máquina por vez)
+- Usar um LLM para pré-analisar as linhas em **Verificar** e sugerir a correção ao operador
 
 ---
 

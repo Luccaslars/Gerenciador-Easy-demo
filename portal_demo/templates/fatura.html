@@ -1,21 +1,12 @@
-{% extends "base.html" %}{% block titulo %}{{ fatura.id }}{% endblock %}
+{% extends "base.html" %}{% block titulo %}{{ f.id }}{% endblock %}
 {% block conteudo %}
-<h2>Fatura <span id="numero-fatura">{{ fatura.id }}</span></h2>
-{% if mensagem %}<p id="mensagem" class="{{ 'ok' if 'sucesso' in mensagem else 'erro' }}">{{ mensagem }}</p>{% endif %}
+<h2>Fatura <span id="numero-fatura">{{ f.id }}</span> · {{ f.tipo }}</h2>
+{% if msg %}<p class="msg" id="mensagem">{{ msg }}</p>{% endif %}
 <div class="card">
-  <p>Auto: {{ fatura.ait }} · Tipo: {{ fatura.tipo }} · Valor: R$ {{ "%.2f"|format(fatura.valor) }} · Vencimento: {{ fatura.vencimento }}</p>
-  <p>Sacado: {{ fatura.nome }} ({{ fatura.documento }}) · {{ fatura.email }}</p>
-  <p>Boleto gerado: <strong id="boleto-gerado">{{ 'sim' if fatura.boleto_gerado else 'não' }}</strong> ·
-     Boleto anexado: <strong id="boleto-anexado">{{ 'sim' if fatura.boleto_anexado else 'não' }}</strong></p>
-</div>
-<div class="card">
-  <form method="post" action="/faturas/{{ fatura.id }}/gerar-boleto" style="display:inline"><button id="gerar-boleto">Gerar boleto</button></form>
-</div>
-<div class="card">
-  <h3>Anexar boleto</h3>
-  <form method="post" action="/faturas/{{ fatura.id }}/anexo" enctype="multipart/form-data">
-    <input type="file" id="arquivo-boleto" name="arquivo" accept="application/pdf">
-    <p><button id="enviar-anexo">Enviar anexo</button></p>
-  </form>
+  <p>Auto {{ f.auto }} · Pagador {{ f.pagador }} · R$ {{ "%.2f"|format(f.valor) }} · Vencimento {{ f.vencimento }}</p>
+  <p>{{ f.filial_emissao }} · {{ f.filial_financeira }} · {{ f.banco }} {% if f.item %}· {{ f.item }}{% endif %}</p>
+  <p>Boleto gerado: <strong id="boleto-gerado">{{ 'sim' if f.boleto_gerado else 'não' }}</strong> ·
+     finalizado: <strong id="boleto-finalizado">{{ 'sim' if f.boleto_finalizado else 'não' }}</strong></p>
+  <form method="post" action="/faturas/{{ f.id }}/boleto"><button id="gerar-boleto">Gerar boleto</button></form>
 </div>
 {% endblock %}

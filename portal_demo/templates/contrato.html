@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block titulo %}Contrato {{ m.contrato }}{% endblock %}
+{% block conteudo %}
+<h2>Contrato {{ m.contrato }} · Lcto Contrato</h2>
+{% if msg %}<p class="msg" id="mensagem">{{ msg }}</p>{% endif %}
+<div class="card">
+  <p>Multa {{ m.auto }} (R$ {{ "%.2f"|format(m.valor) }}): <strong id="lct-status">{{ 'LANCADO' if m.lct else 'NAO_LANCADO' }}</strong></p>
+  <form method="post" action="/contratos/{{ m.contrato }}/lcto" style="display:inline">
+    <input type="hidden" name="multa" value="{{ m.id }}">
+    {% if m.lct %}<button name="acao" value="cancelar" id="cancelar-lcto">Cancelar lançamento</button>
+    {% else %}<button name="acao" value="lancar" id="lancar-lcto">Lançar multa no contrato</button>{% endif %}
+  </form>
+</div>
+{% endblock %}

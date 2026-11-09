@@ -1,13 +1,16 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Boleto {{ fatura.id }}</title>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Prévia do boleto {{ f.id }}</title>
 <style>body{font-family:Arial,sans-serif;margin:40px;color:#111}.b{border:2px solid #111;padding:16px}
 .marca{color:#b00;font-weight:700;font-size:20px;text-align:center;margin-bottom:12px}
 td{padding:6px 10px;border:1px solid #999;font-size:13px}table{border-collapse:collapse;width:100%}
-.linha{font-family:monospace;font-size:16px;margin:12px 0}</style></head>
-<body><div class="b">
+.linha{font-family:monospace;font-size:16px;margin:12px 0}.acoes{margin-top:16px}
+@media print{.acoes{display:none}}</style></head>
+<body><div class="b" id="boleto">
 <div class="marca">DOCUMENTO SEM VALOR — DEMONSTRAÇÃO</div>
-<div class="linha" id="linha-digitavel">{{ fatura.linha_digitavel }}</div>
+<div class="linha" id="linha-digitavel">{{ f.linha_digitavel }}</div>
 <table>
-<tr><td>Beneficiário</td><td>FrotaDemo Locações (fictícia)</td><td>Vencimento</td><td>{{ fatura.vencimento }}</td></tr>
-<tr><td>Pagador</td><td>{{ fatura.nome }} — {{ fatura.documento }}</td><td>Valor</td><td>R$ {{ "%.2f"|format(fatura.valor) }}</td></tr>
-<tr><td>Referência</td><td colspan="3">Fatura {{ fatura.id }} · Auto {{ fatura.ait }} · {{ fatura.tipo }}</td></tr>
-</table></div></body></html>
+<tr><td>Beneficiário</td><td>{{ f.filial_financeira }} (fictícia)</td><td>Vencimento</td><td>{{ f.vencimento }}</td></tr>
+<tr><td>Pagador</td><td>{{ f.pagador }}</td><td>Valor</td><td>R$ {{ "%.2f"|format(f.valor) }}</td></tr>
+<tr><td>Referência</td><td colspan="3">Fatura {{ f.id }} · Auto {{ f.auto }} · {{ f.tipo }} {% if f.item %}· {{ f.item }}{% endif %}</td></tr>
+</table></div>
+<div class="acoes"><form method="post" action="/faturas/{{ f.id }}/finalizar"><button id="finalizar-boleto">Finalizar boleto</button></form></div>
+</body></html>

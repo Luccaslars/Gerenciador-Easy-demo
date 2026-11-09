@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block titulo %}Multas{% endblock %}
+{% block conteudo %}
+<h2>Multas</h2>
+<div class="card">
+  <form method="get" action="/multas" id="form-pesquisa">
+    <label for="campo-auto">Auto de infração</label>
+    <input id="campo-auto" name="auto" value="{{ termo }}">
+    <p><button type="submit" id="pesquisar">Pesquisar</button></p>
+  </form>
+</div>
+{% if termo %}
+<div class="card">
+  {% if linhas %}
+  <table id="tbresult">
+    <tr><th>Auto</th><th>Placa</th><th>Filial</th><th>Contrato</th><th>Lcto</th><th>Receita</th><th>Motorista</th><th>Faturado</th><th></th></tr>
+    {% for m in linhas %}
+    <tr class="registro" data-id="{{ m.id }}">
+      <td>{{ m.auto }}</td><td>{{ m.placa }}</td><td>{{ m.filial }}</td><td>{{ m.contrato }}</td>
+      <td>{% if m.lct %}<i class="fa-check">✓</i>{% else %}<i class="fa-times">✗</i>{% endif %}</td>
+      <td>{{ m.receita }}</td><td>{{ m.motorista }}</td>
+      <td class="faturado">{{ 'Sim' if m.faturado else 'Não' }}</td>
+      <td><a href="/multas/{{ m.id }}" target="_blank" class="abrir-detalhes">Detalhes</a></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p id="sem-registro">Nenhum registro encontrado.</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

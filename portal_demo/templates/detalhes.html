@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block titulo %}Detalhes {{ m.auto }}{% endblock %}
+{% block conteudo %}
+<h2>Detalhes · <span id="auto">{{ m.auto }}</span></h2>
+<div class="card">
+  <p>Placa {{ m.placa }} · Filial {{ m.filial }} · Contrato {{ m.contrato or '—' }} · Valor R$ {{ "%.2f"|format(m.valor) }}</p>
+  {% if m.contrato %}<a class="botao" id="abrir-contrato" href="/contratos/{{ m.contrato }}?multa={{ m.id }}">Contrato</a>{% endif %}
+  <a class="botao" id="abrir-faturamento" href="/faturamento?multa={{ m.id }}">Faturamento</a>
+  <a class="botao" id="abrir-email" href="/multas/{{ m.id }}/email">E-mail</a>
+</div>
+{% endblock %}

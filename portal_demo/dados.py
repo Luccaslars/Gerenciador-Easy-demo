@@ -1,57 +1,77 @@
 """Dados fictícios do portal de demonstração.
 
-Nenhum dado aqui é real: placas, clientes, CNPJs, CPFs e valores foram
+Nenhum dado aqui é real: autos, placas, filiais, clientes, bancos e valores foram
 inventados apenas para exercitar os cenários da automação.
 """
 from __future__ import annotations
 
 import copy
-from datetime import date
 
-CONTRATOS = [
-    # Contratos corporativos (geram fatura PADRÃO quando cobrem a data da infração)
-    {"numero": "CT-1001", "placa": "RUA1A11", "cliente": "Transportes Horizonte Ltda", "documento": "11.111.111/0001-11",
-     "email": "financeiro@horizonte.example", "inicio": "2026-01-01", "fim": "2026-12-31", "modalidade": "CORPORATIVO"},
-    {"numero": "CT-1002", "placa": "RUA2B22", "cliente": "Clínica Vida Plena S/A", "documento": "22.222.222/0001-22",
-     "email": "contas@vidaplena.example", "inicio": "2026-03-01", "fim": "2026-09-30", "modalidade": "CORPORATIVO"},
-    {"numero": "CT-1003", "placa": "RUA2B22", "cliente": "Construtora Pedra Alta", "documento": "33.333.333/0001-33",
-     "email": "adm@pedraalta.example", "inicio": "2026-10-01", "fim": "2027-03-31", "modalidade": "CORPORATIVO"},
-    {"numero": "CT-1004", "placa": "RUA3C33", "cliente": "Agro Campos Verdes", "documento": "44.444.444/0001-44",
-     "email": "financeiro@camposverdes.example", "inicio": "2026-02-15", "fim": "2026-08-15", "modalidade": "CORPORATIVO"},
-    # Locações avulsas (pessoa física, diárias) -> fatura AVULSA
-    {"numero": "LA-5001", "placa": "RUA4D44", "cliente": "Marina Souza", "documento": "111.222.333-44",
-     "email": "marina.souza@email.example", "inicio": "2026-06-10", "fim": "2026-06-20", "modalidade": "AVULSO"},
-    {"numero": "LA-5002", "placa": "RUA4D44", "cliente": "Carlos Pereira", "documento": "555.666.777-88",
-     "email": "carlos.pereira@email.example", "inicio": "2026-07-01", "fim": "2026-07-05", "modalidade": "AVULSO"},
-    {"numero": "LA-5003", "placa": "RUA5E55", "cliente": "Juliana Lima", "documento": "999.888.777-66",
-     "email": "ju.lima@email.example", "inicio": "2026-05-01", "fim": "2026-05-31", "modalidade": "AVULSO"},
-]
+CLIENTES = {
+    "C100": {"nome": "Transportes Horizonte Ltda", "email": "financeiro@horizonte.example"},
+    "C200": {"nome": "Clínica Vida Plena S/A", "email": "contas@vidaplena.example"},
+    "C300": {"nome": "Construtora Pedra Alta", "email": "adm@pedraalta.example"},
+}
 
-# status: PENDENTE | FATURADO | ERRO (tentativa anterior falhou e pode ser repetida)
-AUTOS = [
-    {"ait": "AIT-90001", "placa": "RUA1A11", "data": "2026-04-12", "valor": 195.23, "orgao": "DER-DEMO", "infracao": "Excesso de velocidade até 20%", "status": "PENDENTE"},
-    {"ait": "AIT-90002", "placa": "RUA2B22", "data": "2026-05-03", "valor": 293.47, "orgao": "DETRAN-DEMO", "infracao": "Avançar sinal vermelho", "status": "PENDENTE"},
-    {"ait": "AIT-90003", "placa": "RUA2B22", "data": "2026-10-18", "valor": 130.16, "orgao": "PREF-DEMO", "infracao": "Estacionar em local proibido", "status": "PENDENTE"},
-    {"ait": "AIT-90004", "placa": "RUA4D44", "data": "2026-06-14", "valor": 88.38, "orgao": "PREF-DEMO", "infracao": "Estacionamento rotativo irregular", "status": "PENDENTE"},
-    {"ait": "AIT-90005", "placa": "RUA4D44", "data": "2026-07-03", "valor": 195.23, "orgao": "DER-DEMO", "infracao": "Excesso de velocidade até 20%", "status": "PENDENTE"},
-    {"ait": "AIT-90006", "placa": "RUA3C33", "data": "2026-09-01", "valor": 293.47, "orgao": "DETRAN-DEMO", "infracao": "Uso de celular ao volante", "status": "PENDENTE"},  # sem contrato vigente -> pendência
-    {"ait": "AIT-90007", "placa": "RUA5E55", "data": "2026-05-20", "valor": 130.16, "orgao": "PREF-DEMO", "infracao": "Parar sobre faixa de pedestres", "status": "PENDENTE"},
-    {"ait": "AIT-90008", "placa": "RUA1A11", "data": "2026-08-22", "valor": 880.41, "orgao": "PRF-DEMO", "infracao": "Ultrapassagem proibida", "status": "FATURADO"},  # já faturado
-    {"ait": "AIT-90009", "placa": "RUA3C33", "data": "2026-03-10", "valor": 195.23, "orgao": "DER-DEMO", "infracao": "Excesso de velocidade até 20%", "status": "ERRO"},  # erro anterior -> pode repetir
-    {"ait": "AIT-90010", "placa": "RUA9Z99", "data": "2026-06-01", "valor": 130.16, "orgao": "PREF-DEMO", "infracao": "Estacionar em local proibido", "status": "PENDENTE"},  # placa fora da frota -> pendência
-    {"ait": "AIT-90011", "placa": "RUA1A11", "data": "2026-11-02", "valor": 293.47, "orgao": "DETRAN-DEMO", "infracao": "Avançar sinal vermelho", "status": "PENDENTE"},
-    {"ait": "AIT-90012", "placa": "RUA2B22", "data": "2026-09-30", "valor": 88.38, "orgao": "PREF-DEMO", "infracao": "Estacionamento rotativo irregular", "status": "PENDENTE"},
+FILIAIS_EMISSAO = ["Filial Centro", "Filial Vale", "Filial Litoral"]
+FILIAIS_FINANCEIRAS = ["FrotaDemo Locadora", "FrotaDemo Assinaturas"]
+BANCOS = ["Banco Demo / CC 0001", "Banco Exemplo / CC 0002"]
+ITENS_AVULSO = ["Taxa Administrativa (+)", "Desconto Especial (-)"]
+
+# Cada linha imita a grade de Multas: o sistema já mostra se o Auto tem contrato
+# e se o lançamento (Lcto) da multa no contrato existe.
+MULTAS = [
+    # auto, placa, filial, contrato, lct, receita, motorista, faturado, email do cliente
+    {"auto": "AUTO-0001", "placa": "RUA1A11", "filial": "CENTRO", "contrato": "CT-1001", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "João Silva", "faturado": False, "valor": 195.23,
+     "email": "financeiro@horizonte.example"},
+    {"auto": "AUTO-0002", "placa": "RUA2B22", "filial": "CENTRO", "contrato": "CT-1002", "lct": False,
+     "receita": "Multa de trânsito", "motorista": "Ana Costa", "faturado": False, "valor": 293.47,
+     "email": "contas@vidaplena.example"},
+    {"auto": "AUTO-0003", "placa": "RUA3C33", "filial": "VALE", "contrato": "", "lct": False,
+     "receita": "Multa de trânsito", "motorista": "Marina Souza", "faturado": False, "valor": 130.16,
+     "email": "marina.souza@email.example"},
+    {"auto": "AUTO-0004", "placa": "RUA4D44", "filial": "ASSINATURA", "contrato": "CT-2001", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "Carlos Pereira", "faturado": False, "valor": 88.38,
+     "email": "carlos.pereira@email.example"},
+    {"auto": "AUTO-0005", "placa": "RUA5E55", "filial": "CENTRO", "contrato": "CT-1005", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "Juliana Lima", "faturado": False, "valor": 195.23,
+     "email": "ju.lima@email.example"},
+    {"auto": "AUTO-0006", "placa": "RUA1A11", "filial": "CENTRO", "contrato": "CT-1001", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "João Silva", "faturado": True, "valor": 880.41,
+     "email": "financeiro@horizonte.example"},
+    {"auto": "AUTO-0007", "placa": "RUA6F66", "filial": "VALE", "contrato": "", "lct": False,
+     "receita": "Multa de trânsito", "motorista": "Fatura 7781 (lote)", "faturado": False, "valor": 130.16,
+     "email": "lote@email.example"},
+    {"auto": "AUTO-0008", "placa": "RUA7G77", "filial": "CENTRO", "contrato": "CT-1007", "lct": True,
+     "receita": "Título AUTO-0008", "motorista": "Pedro Alves", "faturado": False, "valor": 293.47,
+     "email": "contas@vidaplena.example"},
+    # AUTO-0009 aparece duas vezes na grade (cadastro duplicado)
+    {"auto": "AUTO-0009", "placa": "RUA8H88", "filial": "CENTRO", "contrato": "CT-1008", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "Rita Melo", "faturado": False, "valor": 195.23,
+     "email": "adm@pedraalta.example"},
+    {"auto": "AUTO-0009", "placa": "RUA8H88", "filial": "CENTRO", "contrato": "CT-1008", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "Rita Melo", "faturado": False, "valor": 195.23,
+     "email": "adm@pedraalta.example"},
+    {"auto": "AUTO-0011", "placa": "RUA9J99", "filial": "NOVA-FILIAL", "contrato": "CT-3001", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "Bruno Dias", "faturado": False, "valor": 130.16,
+     "email": "bruno.dias@email.example"},
+    {"auto": "AUTO-0012", "placa": "RUA2B22", "filial": "LITORAL", "contrato": "CT-1012", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "Ana Costa", "faturado": False, "valor": 88.38,
+     "email": "contas@vidaplena.example"},
+    # Cenário de estado incerto: o envio do e-mail não devolve confirmação
+    {"auto": "AUTO-0013", "placa": "RUA3C33", "filial": "VALE", "contrato": "", "lct": False,
+     "receita": "Multa de trânsito", "motorista": "Lucas Rocha", "faturado": False, "valor": 195.23,
+     "email": "lucas.rocha@email.example", "email_sem_confirmacao": True},
 ]
 
 
 def estado_inicial() -> dict:
     """Cópia nova do 'banco' em memória (o portal reinicia limpo a cada execução)."""
-    return {
-        "contratos": copy.deepcopy(CONTRATOS),
-        "autos": copy.deepcopy(AUTOS),
-        "faturas": [],
-    }
-
-
-def hoje() -> date:
-    return date.today()
+    multas = copy.deepcopy(MULTAS)
+    for i, m in enumerate(multas, start=1):
+        m["id"] = i
+        m.setdefault("email_sem_confirmacao", False)
+        m["anexo"] = None
+        m["email_enviado"] = False
+    return {"multas": multas, "faturas": [], "emails": []}
