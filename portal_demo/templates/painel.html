@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block titulo %}Painel{% endblock %}
+{% block conteudo %}
+<h2>Painel</h2>
+<div class="card" id="resumo">
+  <p>Autos pendentes: <strong>{{ resumo.PENDENTE }}</strong> · Faturados: <strong>{{ resumo.FATURADO }}</strong> · Com erro: <strong>{{ resumo.ERRO }}</strong></p>
+  <a class="botao" href="/autos">Pesquisar autos</a>
+</div>
+{% endblock %}

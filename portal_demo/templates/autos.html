@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block titulo %}Autos{% endblock %}
+{% block conteudo %}
+<h2>Pesquisar auto de infração</h2>
+<div class="card">
+  <form method="get" action="/autos">
+    <label for="campo-ait">Número do AIT</label>
+    <input id="campo-ait" name="ait" value="{{ termo }}">
+    <p><button type="submit" id="pesquisar">Pesquisar</button></p>
+  </form>
+</div>
+{% if termo %}
+<div class="card">
+  {% if resultados %}
+  <table id="resultados">
+    <tr><th>AIT</th><th>Placa</th><th>Data</th><th>Status</th><th></th></tr>
+    {% for a in resultados %}
+    <tr data-ait="{{ a.ait }}"><td>{{ a.ait }}</td><td>{{ a.placa }}</td><td>{{ a.data }}</td>
+      <td><span class="badge {{ a.status }}">{{ a.status }}</span></td>
+      <td><a href="/autos/{{ a.ait }}" target="_blank" class="abrir-auto">Abrir</a></td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p id="sem-resultados">Nenhum auto encontrado.</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

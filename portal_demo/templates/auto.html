@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% block titulo %}{{ auto.ait }}{% endblock %}
+{% block conteudo %}
+<h2>Auto {{ auto.ait }} <span class="badge {{ auto.status }}" id="status-auto">{{ auto.status }}</span></h2>
+<div class="card">
+  <table id="dados-auto">
+    <tr><th>Placa</th><td data-campo="placa">{{ auto.placa }}</td></tr>
+    <tr><th>Data da infração</th><td data-campo="data">{{ auto.data }}</td></tr>
+    <tr><th>Valor</th><td data-campo="valor">{{ "%.2f"|format(auto.valor) }}</td></tr>
+    <tr><th>Órgão</th><td data-campo="orgao">{{ auto.orgao }}</td></tr>
+    <tr><th>Infração</th><td data-campo="infracao">{{ auto.infracao }}</td></tr>
+  </table>
+</div>
+<div class="card">
+  <h3>Contratos do veículo</h3>
+  <table id="contratos">
+    <tr><th>Número</th><th>Cliente</th><th>Documento</th><th>E-mail</th><th>Início</th><th>Fim</th><th>Modalidade</th></tr>
+    {% for c in contratos %}
+    <tr class="contrato"><td>{{ c.numero }}</td><td>{{ c.cliente }}</td><td>{{ c.documento }}</td><td>{{ c.email }}</td><td>{{ c.inicio }}</td><td>{{ c.fim }}</td><td>{{ c.modalidade }}</td></tr>
+    {% else %}<tr><td colspan="7">Nenhum contrato encontrado para esta placa.</td></tr>{% endfor %}
+  </table>
+</div>
+{% if auto.status != "FATURADO" %}<a class="botao" id="faturar" href="/faturas/nova?ait={{ auto.ait }}">Faturar</a>{% endif %}
+{% endblock %}

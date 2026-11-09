@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>{% block titulo %}FrotaDemo{% endblock %} · FrotaDemo</title>
+  <style>
+    :root { --azul:#1f6feb; --fundo:#f4f6fa; --borda:#d8dee8; --texto:#1c2430; --verde:#1a7f37; --vermelho:#cf222e; --amarelo:#9a6700; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--fundo); color:var(--texto); }
+    header { background:#16202e; color:#fff; padding:12px 24px; display:flex; justify-content:space-between; align-items:center; }
+    header a { color:#cfe0ff; text-decoration:none; margin-left:16px; }
+    .aviso-demo { background:#fff3cd; color:#5c4400; text-align:center; font-size:13px; padding:4px; }
+    main { max-width:980px; margin:24px auto; padding:0 16px; }
+    .card { background:#fff; border:1px solid var(--borda); border-radius:8px; padding:20px; margin-bottom:16px; }
+    table { width:100%; border-collapse:collapse; }
+    th, td { text-align:left; padding:8px; border-bottom:1px solid var(--borda); font-size:14px; }
+    label { display:block; font-size:13px; margin:10px 0 4px; font-weight:600; }
+    input, select, textarea { width:100%; padding:8px; border:1px solid var(--borda); border-radius:6px; font-size:14px; }
+    button, .botao { background:var(--azul); color:#fff; border:0; border-radius:6px; padding:9px 16px; cursor:pointer; font-size:14px; text-decoration:none; display:inline-block; }
+    .badge { padding:2px 8px; border-radius:10px; font-size:12px; font-weight:700; }
+    .PENDENTE { background:#fff1c2; color:var(--amarelo); } .FATURADO { background:#d6f5dc; color:var(--verde); } .ERRO { background:#ffd8d3; color:var(--vermelho); }
+    .erro { color:var(--vermelho); } .ok { color:var(--verde); }
+    .modal-fundo { position:fixed; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; z-index:10; }
+    .modal { background:#fff; border-radius:10px; padding:24px; width:420px; }
+  </style>
+</head>
+<body>
+  <div class="aviso-demo">Sistema fictício para demonstração de automação — nenhum dado é real.</div>
+  <header>
+    <strong>FrotaDemo · Gestão de Multas</strong>
+    {% if session.usuario %}<nav><a href="/">Painel</a><a href="/autos">Autos</a><a href="/logout">Sair</a></nav>{% endif %}
+  </header>
+  <main>{% block conteudo %}{% endblock %}</main>
+  {% if popup %}
+  <div class="modal-fundo" id="modal-comunicado" role="dialog" aria-label="Comunicado">
+    <div class="modal">
+      <h3>Comunicado importante</h3>
+      <p>O sistema passará por manutenção programada no domingo, das 02h às 04h.</p>
+      <button id="fechar-comunicado" onclick="document.getElementById('modal-comunicado').remove()">Entendi</button>
+    </div>
+  </div>
+  {% endif %}
+</body>
+</html>
