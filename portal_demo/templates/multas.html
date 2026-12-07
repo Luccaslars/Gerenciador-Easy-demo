@@ -5,26 +5,31 @@
   <form method="get" action="/multas" id="form-pesquisa">
     <label for="campo-auto">Auto de infração</label>
     <input id="campo-auto" name="auto" value="{{ termo }}">
-    <p><button type="submit" id="pesquisar">Pesquisar</button></p>
+    <p><button type="submit" id="pesquisar">Pesquisar</button>
+       <a class="botao secundario" id="incluir-multa" href="/multas/nova">Incluir multa</a></p>
   </form>
 </div>
 {% if termo %}
 <div class="card">
   {% if linhas %}
   <table id="tbresult">
-    <tr><th>Auto</th><th>Placa</th><th>Filial</th><th>Contrato</th><th>Lcto</th><th>Receita</th><th>Motorista</th><th>Faturado</th><th>Status</th><th></th></tr>
+    <tr><th>Auto</th><th>Placa</th><th>Filial</th><th>Contrato</th><th>Lcto</th><th>Receita</th><th>Motorista</th><th>Faturado</th><th>Despesa</th><th>Status</th><th></th></tr>
     {% for m in linhas %}
     <tr class="registro" data-id="{{ m.id }}">
       <td>{{ m.auto }}</td><td>{{ m.placa }}</td><td>{{ m.filial }}</td><td>{{ m.contrato }}</td>
       <td>{% if m.lct %}<i class="fa-check">✓</i>{% else %}<i class="fa-times">✗</i>{% endif %}</td>
       <td>{{ m.receita }}</td><td>{{ m.motorista }}</td>
       <td class="faturado">{{ 'Sim' if m.faturado else 'Não' }}</td>
-      <td>{% if m.cancelada %}<i class="fa-c" title="Multa Cancelada">C</i>{% endif %}</td>
-      <td><a href="/multas/{{ m.id }}" target="_blank" class="abrir-detalhes">Detalhes</a></td>
+      <td>{% if m.despesa and agora >= m.despesa_visivel_em %}<a class="imprimir-despesa" href="javascript:ImprimirDespesa({{ m.despesa }})">{{ m.despesa }}</a>{% endif %}</td>
+      <td>{% if m.cancelada %}<i class="fa-c" title="Multa Cancelada">C</i>{% elif m.nic %}<span class="badge NIC">NIC</span>{% endif %}</td>
+      <td class="acoes"><a href="/multas/{{ m.id }}" target="_blank" class="abrir-detalhes">Detalhes</a>
+        {% if m.nic_gerada %}<i class="nic-gerada" title="NIC Gerada">●</i>
+        {% elif not m.nic and not m.cancelada %}<a class="gerar-nic" title="Gerar NIC" href="/multas/{{ m.id }}/nic" target="_blank">⚙</a>{% endif %}</td>
     </tr>
     {% endfor %}
   </table>
   {% else %}<p id="sem-registro">Nenhum registro encontrado.</p>{% endif %}
 </div>
 {% endif %}
+<script>function ImprimirDespesa(n){ alert('Imprimindo despesa ' + n); }</script>
 {% endblock %}

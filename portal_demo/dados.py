@@ -18,6 +18,24 @@ FILIAIS_FINANCEIRAS = ["FrotaDemo Locadora", "FrotaDemo Assinaturas"]
 BANCOS = ["Banco Demo / CC 0001", "Banco Exemplo / CC 0002"]
 ITENS_AVULSO = ["Taxa Administrativa (+)", "Desconto Especial (-)"]
 
+# Cadastro de Multas: órgãos autuadores, enquadramentos e a frota (placa -> empresa)
+ORGAOS = ["100 - DETRAN DEMO", "100100 - PREFEITURA DE VILA DEMO", "200 - DER DEMO", "300300 - RODOVIA DEMO"]
+ENQUADRAMENTOS = {
+    "74550": "Transitar em velocidade até 20% acima da máxima",
+    "60501": "Estacionar em local proibido",
+    "60502": "Estacionar em vaga de idoso sem credencial",
+    "50020": "NIC - Não identificação do condutor (pessoa jurídica)",
+}
+FROTA = {
+    "RUA1A11": "FrotaDemo Locadora", "RUA2B22": "FrotaDemo Locadora", "RUA3C33": "FrotaDemo Locadora",
+    "RUA4D44": "FrotaDemo Assinaturas", "RUC1A11": "FrotaDemo Locadora", "RUC2B22": "FrotaDemo Locadora",
+    "RUC3C33": "FrotaDemo Assinaturas", "RUC4D44": "FrotaDemo Locadora", "RUC5E55": "FrotaDemo Locadora",
+}
+
+# Despesa: empresa financeira e fornecedores (o fornecedor é escolhido na tela do app)
+EMPRESAS_DESPESA = ["FrotaDemo Locadora", "FrotaDemo Assinaturas"]
+FORNECEDORES = ["F001 - Despachante Demo", "F002 - Assessoria Exemplo"]
+
 # Cada linha imita a grade de Multas: o sistema já mostra se o Auto tem contrato
 # e se o lançamento (Lcto) da multa no contrato existe.
 MULTAS = [
@@ -74,6 +92,42 @@ MULTAS = [
     {"auto": "AUTO-0018", "placa": "RUB3M33", "filial": "LITORAL", "contrato": "CT-1018", "lct": True,
      "receita": "Multa de trânsito", "motorista": "Sofia Ramos", "faturado": False, "valor": 195.23,
      "email": "contas@vidaplena.example", "expira_sessao": True},
+    # ---------------------------------------------------------------- Despesa (AUTO-01xx)
+    {"auto": "AUTO-0101", "placa": "RUC1A11", "filial": "CENTRO", "contrato": "CT-1101", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "Rafael Moura", "faturado": False, "valor": 195.23,
+     "email": "", "orgao": "100 - DETRAN DEMO"},
+    {"auto": "AUTO-0102", "placa": "RUC2B22", "filial": "CENTRO", "contrato": "CT-1102", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "Lívia Prado", "faturado": False, "valor": 130.16,
+     "email": "", "orgao": "100 - DETRAN DEMO", "despesa": 7001},           # já lançada
+    {"auto": "AUTO-0104", "placa": "RUC3C33", "filial": "VALE", "contrato": "", "lct": False,
+     "receita": "Multa de trânsito", "motorista": "Igor Santos", "faturado": False, "valor": 88.38,
+     "email": "", "orgao": ""},                                             # sem órgão: o sistema avisa
+    {"auto": "AUTO-0105", "placa": "RUC4D44", "filial": "CENTRO", "contrato": "CT-1105", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "Beatriz Luz", "faturado": False, "valor": 293.47,
+     "email": "", "orgao": "200 - DER DEMO", "exige_nota_fiscal": True},    # pede nota fiscal
+    {"auto": "AUTO-0106", "placa": "RUC5E55", "filial": "LITORAL", "contrato": "", "lct": False,
+     "receita": "Multa de trânsito", "motorista": "Caio Freitas", "faturado": False, "valor": 130.16,
+     "email": "", "orgao": "300300 - RODOVIA DEMO", "despesa_atrasada": True},  # número demora a aparecer
+    {"auto": "AUTO-0107", "placa": "RUC1A11", "filial": "CENTRO", "contrato": "CT-1107", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "Rafael Moura", "faturado": False, "valor": 195.23,
+     "email": "", "orgao": "100 - DETRAN DEMO", "cancelada": True},
+    {"auto": "AUTO-0107", "placa": "RUC1A11", "filial": "CENTRO", "contrato": "CT-1107", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "Rafael Moura", "faturado": False, "valor": 195.23,
+     "email": "", "orgao": "100 - DETRAN DEMO"},
+    # ---------------------------------------------------------------- Cadastro (AUTO-02xx)
+    {"auto": "AUTO-0204", "placa": "RUA1A11", "filial": "CENTRO", "contrato": "CT-1204", "lct": False,
+     "receita": "Multa de trânsito", "motorista": "", "faturado": False, "valor": 195.23,
+     "email": "", "orgao": "100 - DETRAN DEMO", "enquadramento": "74550"},  # já cadastrada
+    {"auto": "AUTO-0208", "placa": "RUA2B22", "filial": "CENTRO", "contrato": "", "lct": False,
+     "receita": "Multa de trânsito", "motorista": "", "faturado": False, "valor": 130.16,
+     "email": "", "orgao": "200 - DER DEMO", "enquadramento": "60501", "cancelada": True},
+    {"auto": "AUTO-0210", "placa": "RUA3C33", "filial": "VALE", "contrato": "", "lct": False,
+     "receita": "Multa de trânsito", "motorista": "", "faturado": False, "valor": 195.23,
+     "email": "", "orgao": "100 - DETRAN DEMO", "enquadramento": "74550",
+     "data": "03/11/2026", "hora": "08:40"},                                # originária da NIC AUTO-0209
+    {"auto": "AUTO-0212", "placa": "RUA4D44", "filial": "ASSINATURA", "contrato": "", "lct": False,
+     "receita": "Multa de trânsito", "motorista": "", "faturado": False, "valor": 130.16,
+     "email": "", "orgao": "200 - DER DEMO", "enquadramento": "60501", "nic_gerada": True},
     # Cenário de estado incerto: o envio do e-mail não devolve confirmação
     {"auto": "AUTO-0013", "placa": "RUA3C33", "filial": "VALE", "contrato": "", "lct": False,
      "receita": "Multa de trânsito", "motorista": "Lucas Rocha", "faturado": False, "valor": 195.23,
@@ -89,6 +143,11 @@ def estado_inicial() -> dict:
         m.setdefault("email_sem_confirmacao", False)
         m.setdefault("cancelada", False)
         m.setdefault("expira_sessao", False)
+        for chave, padrao in (("orgao", "100 - DETRAN DEMO"), ("enquadramento", "74550"), ("data", "01/11/2026"),
+                              ("hora", "10:00"), ("despesa", None), ("despesa_atrasada", False),
+                              ("exige_nota_fiscal", False), ("nota_fiscal", ""), ("nic", False), ("origem", None),
+                              ("nic_gerada", False), ("notificacao", None), ("despesa_visivel_em", 0.0)):
+            m.setdefault(chave, padrao)
         m["anexo"] = None
         m["email_enviado"] = False
-    return {"multas": multas, "faturas": [], "emails": []}
+    return {"multas": multas, "faturas": [], "emails": [], "despesas": [], "proxima_despesa": 8001}

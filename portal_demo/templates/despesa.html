@@ -1,0 +1,36 @@
+{% extends "base.html" %}{% block titulo %}Despesa {{ m.auto }}{% endblock %}
+{% block conteudo %}
+<h2>Despesa · <span id="auto-detalhe">{{ m.auto }}</span></h2>
+{% for e in erros %}<p class="erro mensagem-erro">{{ e }}</p>{% endfor %}
+<form method="post" id="form-despesa" class="card" data-orgao="{{ 'sim' if m.orgao else '' }}"
+      data-fiscal="{{ 'sim' if m.exige_nota_fiscal else '' }}">
+  <p>Placa {{ m.placa }} · Órgão {{ m.orgao or '—' }} · Despesa <span id="numero-despesa">{{ m.despesa or '' }}</span></p>
+  <fieldset><legend>Despesa?</legend>
+    <label><input type="radio" name="tem_despesa" value="S" id="despesa-sim"> Sim</label>
+    <label><input type="radio" name="tem_despesa" value="N" id="despesa-nao" checked> Não</label>
+  </fieldset>
+  <label for="empresa">Empresa/Filial financeira</label>
+  <select id="empresa" name="empresa"><option value=""></option>{% for e in empresas %}<option>{{ e }}</option>{% endfor %}</select>
+  <label for="fornecedor">Fornecedor</label>
+  <select id="fornecedor" name="fornecedor"><option value=""></option>{% for f in fornecedores %}<option>{{ f }}</option>{% endfor %}</select>
+  <div class="grade2">
+    <div><label for="vencimento">Dt. vencimento</label><input id="vencimento" name="vencimento" placeholder="dd/mm/aaaa"></div>
+    <div><label for="liquido">Vlr. líquido</label><input id="liquido" name="liquido" placeholder="0,00"></div>
+  </div>
+  <div id="bloco-fiscal" class="grade2" {% if not m.exige_nota_fiscal %}hidden{% endif %}>
+    <div><label for="nota-fiscal">Nota fiscal</label><input id="nota-fiscal" name="nota_fiscal"></div>
+    <div><label for="data-nota">Data da nota</label><input id="data-nota" name="data_nota"></div>
+  </div>
+  <p><button type="button" id="alterar">Alterar</button></p>
+</form>
+<script>
+  document.getElementById('alterar').addEventListener('click', () => {
+    const form = document.getElementById('form-despesa');
+    if (!form.dataset.orgao) { alert('Você esqueceu de informar o Órgão Autuador.'); return; }
+    if (form.dataset.fiscal && !document.getElementById('nota-fiscal').value) {
+      alert('Exigência FISCAL: informe a nota fiscal e a data da nota.'); return;
+    }
+    if (confirm('Confirma Alteração?')) form.submit();
+  });
+</script>
+{% endblock %}

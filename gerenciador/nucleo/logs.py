@@ -6,7 +6,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-CAMPOS_EXTRAS = ("ait", "linha", "status", "etapa", "fatura", "tipo", "estado_diario", "etapas")
+CAMPOS_EXTRAS = ("automacao", "ait", "linha", "status", "etapa", "info", "estado_diario", "etapas")
 
 
 class FormatoJson(logging.Formatter):
@@ -32,18 +32,19 @@ class FormatoConsole(logging.Formatter):
         return f"{datetime.fromtimestamp(record.created):%H:%M:%S} {record.levelname:<7} {prefixo}{etapa} {record.getMessage()}"
 
 
-def configurar(pasta: Path) -> tuple[logging.Logger, Path]:
+def configurar(pasta: Path, console: bool = True) -> tuple[logging.Logger, Path]:
     pasta.mkdir(parents=True, exist_ok=True)
     arquivo = pasta / f"execucao_{datetime.now():%Y%m%d_%H%M%S}.jsonl"
-    logger = logging.getLogger("faturamento")
+    logger = logging.getLogger("gerenciador")
     logger.setLevel(logging.INFO)
     logger.handlers.clear()
     logger.propagate = False
 
     fh = logging.FileHandler(arquivo, encoding="utf-8")
     fh.setFormatter(FormatoJson())
-    ch = logging.StreamHandler()
-    ch.setFormatter(FormatoConsole())
     logger.addHandler(fh)
-    logger.addHandler(ch)
+    if console:
+        ch = logging.StreamHandler()
+        ch.setFormatter(FormatoConsole())
+        logger.addHandler(ch)
     return logger, arquivo

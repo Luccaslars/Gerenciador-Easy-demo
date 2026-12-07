@@ -1,0 +1,49 @@
+{% extends "base.html" %}{% block titulo %}{{ 'Gerar NIC' if nic else 'Incluir multa' }}{% endblock %}
+{% block conteudo %}
+<h2>{{ 'Gerar NIC' if nic else 'Incluir multa' }}</h2>
+{% for e in erros %}<p class="erro mensagem-erro">{{ e }}</p>{% endfor %}
+<form method="post" enctype="multipart/form-data" id="form-multa" class="card">
+  {% if nic %}
+  <label for="tipo">Tipo</label><input id="tipo" value="NIC" readonly>
+  <label for="multa-origem">Multa de origem</label><input id="multa-origem" name="multa_origem" value="{{ origem.id }}" readonly>
+  <p class="msg">Originária {{ origem.auto }} · placa <span id="placa-origem">{{ origem.placa }}</span> · {{ origem.data }} {{ origem.hora }}</p>
+  {% else %}
+  <label for="tipo">Tipo</label><input id="tipo" value="Notificação" readonly>
+  <div class="grade2">
+    <div><label for="data">Data da infração</label><input id="data" name="data" placeholder="dd/mm/aaaa"></div>
+    <div><label for="hora">Hora</label><input id="hora" name="hora" placeholder="hh:mm"></div>
+  </div>
+  {% endif %}
+  <label for="orgao">Órgão autuador</label>
+  <select id="orgao" name="orgao"><option value=""></option>
+    {% for o in orgaos %}<option {% if nic and origem.orgao == o %}selected{% endif %}>{{ o }}</option>{% endfor %}
+  </select>
+  <label for="auto">Auto de infração</label><input id="auto" name="auto" value="{{ origem.auto if nic else '' }}">
+  <label for="enquadramento">Cód. infração</label><input id="enquadramento" name="enquadramento">
+  <label for="descricao">Descrição</label><input id="descricao" readonly>
+  {% if nic %}
+  <label for="valor">Valor da multa</label><input id="valor" name="valor" placeholder="0,00">
+  {% else %}
+  <label for="placa">Placa</label><input id="placa" name="placa">
+  <label for="empresa">Empresa</label><input id="empresa" readonly>
+  {% endif %}
+  <label for="notificacao">Notificação (PDF)</label><input id="notificacao" name="notificacao" type="file" accept=".pdf">
+  <p><button type="button" id="incluir">Incluir</button></p>
+</form>
+<script>
+  async function consultar(url, alvo, aviso) {
+    const r = await fetch(url);
+    const campo = document.getElementById(alvo);
+    if (r.ok) { const d = await r.json(); campo.value = d.empresa || d.descricao || ''; }
+    else { campo.value = ''; if (aviso) alert(aviso); }
+  }
+  document.getElementById('enquadramento').addEventListener('change', e =>
+    consultar('/api/enquadramento/' + encodeURIComponent(e.target.value.trim()), 'descricao', null));
+  const placa = document.getElementById('placa');
+  if (placa) placa.addEventListener('change', e =>
+    consultar('/api/placa/' + encodeURIComponent(e.target.value.trim()), 'empresa', 'Placa não encontrada no cadastro da frota.'));
+  document.getElementById('incluir').addEventListener('click', () => {
+    if (confirm('Confirma Inclusão?')) document.getElementById('form-multa').submit();
+  });
+</script>
+{% endblock %}

@@ -6,5 +6,6 @@
   {% if m.contrato %}<a class="botao" id="abrir-contrato" href="/contratos/{{ m.contrato }}?multa={{ m.id }}">Contrato</a>{% endif %}
   <a class="botao" id="abrir-faturamento" href="/faturamento?multa={{ m.id }}">Faturamento</a>
   <a class="botao" id="abrir-email" href="/multas/{{ m.id }}/email">E-mail</a>
+  <a class="botao" id="abrir-despesa" href="/multas/{{ m.id }}/despesa">Despesa</a>
 </div>
 {% endblock %}
