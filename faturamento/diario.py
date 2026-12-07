@@ -1,19 +1,22 @@
-"""Diário de execução em SQLite: impede repetir um Auto e guarda pendências.
+"""Diário de execução em SQLite: auditoria de cada tentativa e bloqueio de pendências.
+
+O diário serve para auditoria e recuperação, não para proibir para sempre que um Auto
+rode de novo. Quem impede faturar duas vezes é a PESQUISA: ela devolve "Já Faturado"
+quando o sistema já tem a fatura. Assim uma planilha corrigida pode ser rodada de novo
+sem apagar histórico, e a tentativa anterior fica guardada na tabela `eventos`.
 
 Estados de um Auto:
 
     EM_ANDAMENTO ............ gravado ANTES de começar a linha. Se o processo cair no meio,
                               o Auto fica marcado e ninguém o repete sem conferir.
-    CONCLUIDO / JA_FATURADO . bloqueiam para sempre.
-    ERRO_REGISTRADO ......... erro com estado conhecido e resultado gravado: PODE repetir
-                              (a nova tentativa recomeça pela pesquisa, que devolve
-                              "Já Faturado" se o sistema já faturou).
     RESULTADO_PENDENTE ...... a linha rodou mas o resultado não foi gravado na planilha.
     RECUPERACAO_PENDENTE .... estado incerto: a fila parou e exige conferência humana.
-    RECUPERACAO_CONFIRMADA .. alguém conferiu no sistema; o Auto continua bloqueado.
+    CONCLUIDO / JA_FATURADO / ERRO_REGISTRADO / RECUPERACAO_CONFIRMADA
+                              tentativa terminada e gravada: pode rodar de novo, e a nova
+                              tentativa sempre recomeça pela pesquisa.
 
 Enquanto houver EM_ANDAMENTO, RESULTADO_PENDENTE ou RECUPERACAO_PENDENTE, nenhuma
-nova fila começa.
+nova fila começa e aquele Auto não roda.
 """
 from __future__ import annotations
 
@@ -23,9 +26,8 @@ from pathlib import Path
 
 from .fluxo import ResultadoLinha
 
-BLOQUEIA_AUTO = {"CONCLUIDO", "JA_FATURADO", "EM_ANDAMENTO", "RESULTADO_PENDENTE",
-                 "RECUPERACAO_PENDENTE", "RECUPERACAO_CONFIRMADA"}
 BLOQUEIA_FILA = {"EM_ANDAMENTO", "RESULTADO_PENDENTE", "RECUPERACAO_PENDENTE"}
+BLOQUEIA_AUTO = BLOQUEIA_FILA
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS autos (
@@ -86,6 +88,8 @@ class Diario:
             estado = "CONCLUIDO"
         elif r.situacao == "JA_FATURADO":
             estado = "JA_FATURADO"
+        elif r.situacao == "VERIFICAR":
+            estado = "CONCLUIDO"  # terminou com o que se sabe; a pessoa confere antes de rodar de novo
         else:
             estado = "ERRO_REGISTRADO"
         self._gravar(r.auto, estado, r.resultado_planilha, r.situacao, " > ".join(r.etapas))

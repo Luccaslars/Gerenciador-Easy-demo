@@ -22,7 +22,7 @@ ESPERADO = {
     "AUTO-0002": ("Concluída", "Boleto Gerado e Enviado"),   # lança o Lcto antes
     "AUTO-0003": ("Concluída", "Boleto Gerado e Enviado"),   # avulso (sem contrato)
     "AUTO-0004": ("Concluída", "Boleto Gerado e Enviado"),   # filial avulsa: cancela o Lcto
-    "AUTO-0005": ("Concluída", "Boleto Gerado e Enviado"),   # registro inexistente -> avulso
+    "AUTO-0005": ("Verificar", "Faturamento Manual | cliente sem registro no faturamento; nada faturado"),
     "AUTO-0006": ("Já faturado", "Já Faturado"),
     "AUTO-0007": ("Já faturado", "Avulso Faturado em Lote"),
     "AUTO-0008": ("Erro", "Boleto Titulo"),
@@ -30,6 +30,9 @@ ESPERADO = {
     "AUTO-0010": ("Verificar", "Verificar Cadastro"),
     "AUTO-0011": ("Erro", "Verificar Filial | NOVA-FILIAL"),
     "AUTO-0012": ("Concluída", "Boleto Gerado e Enviado"),
+    "AUTO-0016": ("Concluída", "Boleto Gerado e Enviado"),   # ignora o cadastro cancelado
+    "AUTO-0017": ("Verificar", "Multa Cancelada"),
+    "AUTO-0018": ("Verificar", "Conexão Perdida | etapa PESQUISA"),  # refaz o login e a fila segue
     "AUTO-0014": ("Dados insuficientes", "Auto ou Placa ausente ou inválido"),
     "AUTO-0015": ("Fazer manualmente", "Código ou E-mail ausente ou inválido"),
 }
@@ -61,7 +64,7 @@ def cfg(url, tmp_path):
 
 @pytest.mark.e2e
 def test_todos_os_cenarios_com_popup_em_toda_tela(tmp_path):
-    app, url = subir(instabilidade=0, chance_popup=1.0, seed=1)
+    app, url = subir(instabilidade=0, chance_popup=1.0, seed=42)
     c = cfg(url, tmp_path)
     resumo = executar(gerar_planilha(tmp_path / "fila.xlsx"), c)
     assert not resumo.lote.interrompido
@@ -69,26 +72,29 @@ def test_todos_os_cenarios_com_popup_em_toda_tela(tmp_path):
 
     db = app.config["DB"]
     m = {x["auto"]: x for x in db["multas"]}
-    assert m["AUTO-0002"]["lct"] is True and m["AUTO-0004"]["lct"] is False and m["AUTO-0005"]["lct"] is False
+    m = {x["auto"]: x for x in db["multas"] if not x["cancelada"]}
+    assert m["AUTO-0002"]["lct"] is True and m["AUTO-0004"]["lct"] is False
+    assert m["AUTO-0005"]["lct"] is True and not m["AUTO-0005"]["faturado"]  # Faturamento Manual: nada tocado
     tipos = {f["auto"]: (f["tipo"], f["item"]) for f in db["faturas"]}
-    assert tipos["AUTO-0004"] == ("AVULSO", "Desconto Especial (-)")
-    assert tipos["AUTO-0005"] == ("AVULSO", "Taxa Administrativa (+)")
+    assert tipos["AUTO-0004"] == ("AVULSO", "Desconto Especial (-)") and "AUTO-0005" not in tipos
+    assert tipos["AUTO-0016"][0] == "PADRAO" and "AUTO-0017" not in tipos
     assert len(db["emails"]) == 6 and len(list(c.pasta_boletos.glob("*.pdf"))) == 6
 
-    # Segunda rodada: concluídos viram "Já processado"; erros registrados podem repetir
-    app.config["DB"] = __import__("portal_demo.dados", fromlist=["x"]).estado_inicial()
+    # Segunda rodada com a mesma planilha: o histórico não bloqueia; a pesquisa barra o que já foi faturado
     segunda = resultado(executar(gerar_planilha(tmp_path / "fila2.xlsx"), c).planilha)
-    assert segunda["AUTO-0001"][0] == "Já processado" and segunda["AUTO-0008"][0] == "Erro"
+    assert segunda["AUTO-0001"] == ("Já faturado", "Já Faturado") and segunda["AUTO-0008"][0] == "Erro"
+    assert segunda["AUTO-0018"] == ("Concluída", "Boleto Gerado e Enviado")  # a sessão voltou
+    assert max(Counter(f["auto"] for f in db["faturas"]).values()) == 1
 
 
 @pytest.mark.e2e
 def test_estado_incerto_para_a_fila_e_bloqueia_ate_conferencia(tmp_path):
-    _, url = subir(instabilidade=0, chance_popup=0, seed=1)
+    _, url = subir(instabilidade=0, chance_popup=0, seed=42)
     c = cfg(url, tmp_path)
     resumo = executar(gerar_planilha(tmp_path / "fila.xlsx", incerto=True), c)
     assert resumo.lote.interrompido and resumo.lote.motivo == "ESTADO_INDETERMINADO"
     res = resultado(resumo.planilha)
-    assert res["AUTO-0013"][0] == "Erro" and "Pendente de Confirmação" in res["AUTO-0013"][1]
+    assert res["AUTO-0013"][0] == "Verificar" and res["AUTO-0013"][1].startswith("Estado incerto | etapa EMAIL")
     assert res["AUTO-0005"][0] == "Pendente"  # depois da interrupção, nada mais roda
 
     with pytest.raises(FilaBloqueada):
@@ -96,7 +102,9 @@ def test_estado_incerto_para_a_fila_e_bloqueia_ate_conferencia(tmp_path):
     d = Diario(c.banco)
     assert d.confirmar_recuperacao("AUTO-0013", "conferido")
     d.fechar()
-    assert not executar(gerar_planilha(tmp_path / "fila3.xlsx", incerto=True), c).lote.interrompido
+    terceira = executar(gerar_planilha(tmp_path / "fila3.xlsx", incerto=True), c)
+    assert not terceira.lote.interrompido
+    assert resultado(terceira.planilha)["AUTO-0013"] == ("Já faturado", "Já Faturado")  # roda de novo, sem faturar
 
 
 @pytest.mark.e2e
@@ -104,8 +112,9 @@ def test_paginas_instaveis_nao_duplicam_nada(tmp_path):
     app, url = subir(instabilidade=0.15, chance_popup=0.5, seed=42)
     resumo = executar(gerar_planilha(tmp_path / "fila.xlsx"), cfg(url, tmp_path))
     res = resultado(resumo.planilha)
-    for auto, (status, _) in res.items():
-        if status not in ("Pendente", "Erro"):  # o que terminou, terminou igual ao portal estável
+    for auto, (status, texto) in res.items():
+        # o que terminou sem falha de página terminou igual ao portal estável
+        if status not in ("Pendente", "Erro") and not str(texto).startswith("Estado incerto"):
             assert status == ESPERADO[auto][0], auto
     db = app.config["DB"]
     assert max(Counter(f["auto"] for f in db["faturas"]).values()) == 1

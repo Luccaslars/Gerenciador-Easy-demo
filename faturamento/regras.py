@@ -9,12 +9,15 @@ A regra combina isso com a configuração da filial do Auto:
     filial marcada como avulsa ............ AVULSO   (motivo FILIAL_AVULSA)
     sem contrato .......................... AVULSO   (motivo SEM_CONTRATO)
     com contrato .......................... PADRÃO
-    registro inexistente (fallback) ....... AVULSO   (motivo REGISTRO_INEXISTENTE)
 
 E define o que fazer com o Lcto antes de faturar:
 
     PADRÃO precisa do Lcto ...... COM_LCT -> OK      SEM_LCT -> LANCAR
     AVULSO não pode ter Lcto .... COM_LCT -> CANCELAR SEM_LCT -> OK
+
+Não existe "plano B": se o PADRÃO não puder ser faturado (cliente sem registro, Auto fora
+da lista de itens), a linha vai para Faturamento Manual em vez de ser refeita como AVULSO
+(ver `fluxo.py`).
 
 A filial também decide filial de emissão, filial financeira, banco e se o avulso
 leva taxa administrativa ou desconto. Os valores abaixo são fictícios; na versão
@@ -43,23 +46,16 @@ def _erro(resultado_planilha: str, erro: str) -> dict:
     return {"situacao": "ERRO", "resultado_planilha": resultado_planilha, "erro": erro}
 
 
-def classificar_faturamento(filial: str, situacao_contrato: str, situacao_lct: str,
-                            motivo_avulso_forcado: str = "") -> dict:
+def classificar_faturamento(filial: str, situacao_contrato: str, situacao_lct: str) -> dict:
     filial = str(filial or "").strip().upper()
     situacao_contrato = str(situacao_contrato or "").strip().upper()
     situacao_lct = str(situacao_lct or "").strip().upper()
-    motivo_avulso_forcado = str(motivo_avulso_forcado or "").strip().upper()
-
-    if motivo_avulso_forcado not in ("", "REGISTRO_INEXISTENTE"):
-        return _erro("Motivo de classificação inválido", "MOTIVO_CLASSIFICACAO_INVALIDO")
 
     config = FILIAIS.get(filial)
     if config is None:
         return _erro(f"Verificar Filial | {filial}", "FILIAL_NAO_MAPEADA")
 
-    if motivo_avulso_forcado == "REGISTRO_INEXISTENTE":
-        tipo, motivo = "AVULSO", "REGISTRO_INEXISTENTE"
-    elif config["filial_avulsa"]:
+    if config["filial_avulsa"]:
         tipo, motivo = "AVULSO", "FILIAL_AVULSA"
     elif situacao_contrato == "SEM_CONTRATO":
         tipo, motivo = "AVULSO", "SEM_CONTRATO"

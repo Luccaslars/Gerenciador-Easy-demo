@@ -26,7 +26,7 @@ with sync_playwright() as pw:
     b = pw.chromium.launch()
     p = b.new_page(viewport={"width": 1100, "height": 560}, device_scale_factor=1.5)
     p.goto(URL + "/login"); p.fill("#usuario", "demo"); p.fill("#senha", "demo123"); p.click("#entrar")
-    p.goto(URL + "/multas?auto=AUTO-0002"); p.screenshot(path=DESTINO / "01-grade-multas.png")
+    p.goto(URL + "/multas?auto=AUTO-0016"); p.screenshot(path=DESTINO / "01-grade-multas.png")
     p.goto(URL + "/contratos/CT-1002?multa=2"); p.screenshot(path=DESTINO / "02-lcto-contrato.png")
     p.goto(URL + "/faturamento?multa=1")
     p.select_option("#tipo", "PADRAO"); p.fill("#codigo", "C100"); p.select_option("#filial-emissao", "Filial Centro")

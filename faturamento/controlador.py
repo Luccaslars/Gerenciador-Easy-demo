@@ -54,19 +54,18 @@ def executar(planilha_entrada: Path, cfg: Config, limite: int | None = None) -> 
             if diario.pode_repetir(ln.auto):
                 fila.append(ln.item())
             else:
-                planilha.marcar(ln.linha, "Já processado", f"Auto já passou pela automação ({diario.estado(ln.auto)})")
+                # Defesa extra: pendências já bloqueiam a fila inteira acima
+                planilha.marcar(ln.linha, "Já processado", f"Auto aguardando conferência ({diario.estado(ln.auto)})")
         nao_aptas = len(planilha.linhas) - len(planilha.aptas())
         log.info(f"{len(fila)} linhas na fila · {nao_aptas} não aptas · resultado em {planilha.saida}")
 
         def antes(item: ItemFila) -> None:
-            diario.iniciar(item.auto)  # marcado ANTES de começar: se o processo cair, o Auto não se repete
+            diario.iniciar(item.auto)  # marcado ANTES de começar: se o processo cair, a próxima fila não começa
 
         def depois(r: ResultadoLinha) -> None:
             estado = diario.concluir(r)
             nivel = logging.INFO if r.situacao in ("PROCESSAR", "JA_FATURADO") else logging.WARNING
             tipo = f" [{r.tipo_faturamento}]" if r.tipo_faturamento else ""
-            if "RECLASSIFICACAO_AVULSO" in r.etapas:
-                tipo += " (Registro Inexistente no PADRÃO → refeito como AVULSO)"
             log.log(nivel, f"{STATUS_DA_SITUACAO.get(r.situacao, 'Erro')}{tipo}: {r.resultado_planilha}",
                     extra={"ait": r.auto, "linha": r.linha, "status": r.situacao, "etapa": r.etapa_erro,
                            "fatura": r.fatura, "tipo": r.tipo_faturamento, "estado_diario": estado,

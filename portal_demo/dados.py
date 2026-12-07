@@ -59,6 +59,21 @@ MULTAS = [
     {"auto": "AUTO-0012", "placa": "RUA2B22", "filial": "LITORAL", "contrato": "CT-1012", "lct": True,
      "receita": "Multa de trânsito", "motorista": "Ana Costa", "faturado": False, "valor": 88.38,
      "email": "contas@vidaplena.example"},
+    # AUTO-0016 foi cadastrado duas vezes e o primeiro cadastro foi cancelado: vale a linha ativa
+    {"auto": "AUTO-0016", "placa": "RUB1K11", "filial": "CENTRO", "contrato": "CT-1016", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "Paula Nunes", "faturado": False, "valor": 130.16,
+     "email": "financeiro@horizonte.example", "cancelada": True},
+    {"auto": "AUTO-0016", "placa": "RUB1K11", "filial": "CENTRO", "contrato": "CT-1016", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "Paula Nunes", "faturado": False, "valor": 130.16,
+     "email": "financeiro@horizonte.example"},
+    # AUTO-0017 só existe cancelado: nada a faturar
+    {"auto": "AUTO-0017", "placa": "RUB2L22", "filial": "VALE", "contrato": "", "lct": False,
+     "receita": "Multa de trânsito", "motorista": "Tiago Reis", "faturado": False, "valor": 88.38,
+     "email": "tiago.reis@email.example", "cancelada": True},
+    # Pesquisar AUTO-0018 derruba a sessão uma vez (como uma sessão que expira no meio do lote)
+    {"auto": "AUTO-0018", "placa": "RUB3M33", "filial": "LITORAL", "contrato": "CT-1018", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "Sofia Ramos", "faturado": False, "valor": 195.23,
+     "email": "contas@vidaplena.example", "expira_sessao": True},
     # Cenário de estado incerto: o envio do e-mail não devolve confirmação
     {"auto": "AUTO-0013", "placa": "RUA3C33", "filial": "VALE", "contrato": "", "lct": False,
      "receita": "Multa de trânsito", "motorista": "Lucas Rocha", "faturado": False, "valor": 195.23,
@@ -72,6 +87,8 @@ def estado_inicial() -> dict:
     for i, m in enumerate(multas, start=1):
         m["id"] = i
         m.setdefault("email_sem_confirmacao", False)
+        m.setdefault("cancelada", False)
+        m.setdefault("expira_sessao", False)
         m["anexo"] = None
         m["email_enviado"] = False
     return {"multas": multas, "faturas": [], "emails": []}

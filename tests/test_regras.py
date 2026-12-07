@@ -21,11 +21,6 @@ def test_filial_define_dados_da_fatura():
     assert cf("LITORAL", "COM_CONTRATO", "COM_LCT")["banco_fatura"] == "Banco Exemplo / CC 0002"
 
 
-def test_registro_inexistente_forca_avulso_mesmo_com_contrato():
-    r = cf("CENTRO", "COM_CONTRATO", "COM_LCT", "REGISTRO_INEXISTENTE")
-    assert (r["tipo_faturamento"], r["motivo_avulso"], r["acao_lct"]) == ("AVULSO", "REGISTRO_INEXISTENTE", "CANCELAR")
-
-
 def test_entrada_normalizada():
     assert cf(" centro ", "com_contrato", "com_lct")["tipo_faturamento"] == "PADRAO"
 
@@ -34,7 +29,6 @@ def test_entrada_normalizada():
     (("NOVA-FILIAL", "COM_CONTRATO", "COM_LCT"), "FILIAL_NAO_MAPEADA"),
     (("CENTRO", "???", "COM_LCT"), "SITUACAO_CONTRATO_DESCONHECIDA"),
     (("CENTRO", "COM_CONTRATO", "LCT_DESCONHECIDO"), "SITUACAO_LCT_DESCONHECIDA"),
-    (("CENTRO", "COM_CONTRATO", "COM_LCT", "OUTRO"), "MOTIVO_CLASSIFICACAO_INVALIDO"),
 ])
 def test_erros_de_classificacao(args, erro):
     r = cf(*args)

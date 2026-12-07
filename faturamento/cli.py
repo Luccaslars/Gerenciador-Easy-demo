@@ -35,6 +35,9 @@ LINHAS_EXEMPLO = [
     ("AUTO-0010", "RUA9J99", "C100", "financeiro@horizonte.example"),
     ("AUTO-0011", "RUA9J99", "C100", "bruno.dias@email.example"),
     ("AUTO-0012", "RUA2B22", "C200", "contas@vidaplena.example"),
+    ("AUTO-0016", "RUB1K11", "C100", "financeiro@horizonte.example"),  # cadastro antigo cancelado na grade
+    ("AUTO-0017", "RUB2L22", "C200", "tiago.reis@email.example"),      # só cancelado -> Multa Cancelada
+    ("AUTO-0018", "RUB3M33", "C200", "contas@vidaplena.example"),      # sessão expira -> Conexão Perdida
     ("AUTO-0014", "", "C100", "financeiro@horizonte.example"),      # sem placa -> Dados insuficientes
     ("AUTO-0015", "RUA1A11", "", "financeiro@horizonte.example"),   # sem código -> Fazer manualmente
 ]
@@ -135,8 +138,8 @@ def main(argv: list[str] | None = None) -> None:
         d = Diario(Config(pasta_saida=Path(args.saida)).banco)
         ok = d.confirmar_recuperacao(args.auto.upper(), args.observacao)
         d.fechar()
-        print(f"{args.auto}: conferência registrada; o Auto segue bloqueado para repetição."
-              if ok else f"{args.auto} não tem pendência de recuperação.")
+        print(f"{args.auto}: conferência registrada; a fila está liberada. Se o Auto rodar de novo, a pesquisa "
+              "mostra se ele já foi faturado." if ok else f"{args.auto} não tem pendência de recuperação.")
         return
 
     from .controlador import FilaBloqueada, executar

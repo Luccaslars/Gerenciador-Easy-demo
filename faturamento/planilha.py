@@ -28,7 +28,8 @@ CAMPOS = {
 }
 STATUS_DA_SITUACAO = {
     "PROCESSAR": "Concluída", "ERRO": "Erro", "JA_FATURADO": "Já faturado",
-    "NAO_ENCONTRADO": "Verificar", "MAIS_DE_UM_RESULTADO": "Verificar",
+    "NAO_ENCONTRADO": "Verificar", "MAIS_DE_UM_RESULTADO": "Verificar", "MULTA_CANCELADA": "Verificar",
+    "CONEXAO_PERDIDA": "Verificar", "VERIFICAR": "Verificar",
 }
 CORES = {"Concluída": "D6F5DC", "Já faturado": "DDEBFF", "Já processado": "DDEBFF", "Verificar": "FFF1C2",
          "Erro": "FFD8D3", "Dados insuficientes": "EEEEEE", "Fazer manualmente": "EEEEEE"}
