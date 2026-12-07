@@ -4,7 +4,8 @@ Reproduz, de forma simplificada, as telas e os obstáculos que a automação rea
 enfrenta: grade de multas com indicadores de contrato e Lcto, Detalhes abrindo em
 outra guia, lançamento/cancelamento do Lcto no contrato, faturamento PADRÃO
 (por código de cliente) e AVULSO (taxa ou desconto), prévia e finalização do
-boleto, e-mail com anexo, popups e páginas que às vezes falham ao carregar.
+boleto, e-mail com anexo, popups, páginas que às vezes falham ao carregar, cadastros
+cancelados que repetem o Auto na grade e sessão que expira no meio do lote.
 
 Execute com:  python -m portal_demo
 """
@@ -109,6 +110,11 @@ def criar_app(instabilidade: float | None = None, chance_popup: float | None = N
     def grade_multas():
         termo = (request.args.get("auto") or "").strip().upper()
         linhas = [m for m in db()["multas"] if termo and m["auto"] == termo]
+        if any(m["expira_sessao"] for m in linhas):
+            for m in linhas:
+                m["expira_sessao"] = False  # só na primeira vez
+            session.clear()
+            return redirect(url_for("login", proximo=request.full_path, expirou=1))
         return render_template("multas.html", termo=termo, linhas=linhas, popup=popup())
 
     @app.get("/multas/<int:mid>")

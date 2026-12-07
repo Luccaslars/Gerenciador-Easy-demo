@@ -46,9 +46,7 @@ class Executor:
             "EMAIL": {**OK, "resultado": "EMAIL_OK", "email_enviado": True},
             "RECUPERAR_AMBIENTE": {"situacao": "PRONTO", "multas_ok": True},
         }
-        padrao["CONTRATO_AVULSO"] = padrao["CONTRATO"]
-        padrao["FATURAMENTO_AVULSO"] = {**OK, "fatura": "FT-2"}
-        if etapa in ("CLASSIFICACAO", "RECLASSIFICACAO_AVULSO"):
+        if etapa == "CLASSIFICACAO":
             return classificar_faturamento(**p)
         return padrao[etapa]
 
@@ -67,13 +65,57 @@ def test_padrao_completo():
     assert not lote.interrompido
 
 
-def test_registro_inexistente_refaz_como_avulso_e_cancela_lcto():
-    ex = Executor(FATURAMENTO={"situacao": "ERRO", "resultado_planilha": "Registro Inexistente", "fallback_avulso": True})
+@pytest.mark.parametrize("erro", ["CLIENTE_NAO_ENCONTRADO", "AUTO_NAO_ENCONTRADO_FATURA"])
+def test_padrao_sem_cliente_ou_sem_item_vira_faturamento_manual_sem_plano_b(erro):
+    ex = Executor(pesquisa={"situacao": "PROCESSAR", "filial": "CENTRO", "situacao_contrato": "COM_CONTRATO",
+                            "situacao_lct": "SEM_LCT"},
+                  FATURAMENTO={"situacao": "ERRO", "resultado_planilha": "Registro Inexistente", "erro": erro})
+    itens = (ITEM, ItemFila(3, "AUTO-2", "AAA1A11", "C100"))
+    lote, dest = rodar(ex, itens=itens)
+    situacao, resultado = dest.gravados[0][1:]
+    assert situacao == "VERIFICAR" and resultado.startswith("Faturamento Manual |")
+    assert "nada faturado" in resultado and "Lcto lançado nesta linha" in resultado
+    # Nada de refazer como AVULSO nem de mexer no contrato depois do faturamento
+    assert ex.chamadas.count("CONTRATO") == 2 and ex.chamadas.count("FATURAMENTO") == 2
+    assert "GERAR_BOLETO" not in ex.chamadas[:ex.chamadas.index("RECUPERAR_AMBIENTE")]
+    assert not lote.interrompido and len(dest.gravados) == 2
+
+
+def test_avulso_sem_registro_continua_erro_comum():
+    ex = Executor(pesquisa={"situacao": "PROCESSAR", "filial": "VALE", "situacao_contrato": "SEM_CONTRATO",
+                            "situacao_lct": "SEM_LCT"},
+                  FATURAMENTO={"situacao": "ERRO", "resultado_planilha": "Registro Inexistente",
+                               "erro": "CLIENTE_NAO_ENCONTRADO"})
     lote, dest = rodar(ex)
-    assert dest.gravados[0][1] == "PROCESSAR"
-    i = ex.chamadas.index("RECLASSIFICACAO_AVULSO")
-    assert ex.chamadas[i:i + 3] == ["RECLASSIFICACAO_AVULSO", "CONTRATO_AVULSO", "FATURAMENTO_AVULSO"]
-    assert lote.linhas[0].tipo_faturamento == "AVULSO" and lote.linhas[0].fatura == "FT-2"
+    assert dest.gravados[0][1] == "ERRO" and not lote.interrompido
+
+
+def test_contrato_nao_confirmado_vira_verificar_e_a_fila_segue():
+    ex = Executor(pesquisa={"situacao": "PROCESSAR", "filial": "CENTRO", "situacao_contrato": "COM_CONTRATO",
+                            "situacao_lct": "SEM_LCT"},
+                  CONTRATO={"situacao": "ERRO", "resultado": "RETORNO_NAO_CONFIRMADO", "interromper_lote": True,
+                            "resultado_planilha": "Lcto esperado: LANCADO"})
+    itens = (ITEM, ItemFila(3, "AUTO-2", "AAA1A11", "C100"))
+    lote, dest = rodar(ex, itens=itens)
+    assert dest.gravados[0][1] == "VERIFICAR" and dest.gravados[0][2].startswith("Contrato não confirmado")
+    assert ex.chamadas.count("CONTRATO") == 2 and "FATURAMENTO" not in ex.chamadas
+    assert not lote.interrompido
+
+
+def test_conexao_perdida_na_pesquisa_recupera_e_segue():
+    ex = Executor(pesquisa={"situacao": "CONEXAO_PERDIDA", "erro": "SESSAO_EXPIRADA"})
+    itens = (ITEM, ItemFila(3, "AUTO-2", "AAA1A11", "C100"))
+    lote, dest = rodar(ex, itens=itens)
+    assert dest.gravados[0][1:] == ("CONEXAO_PERDIDA", "Conexão Perdida | etapa PESQUISA")
+    assert ex.chamadas.count("RECUPERAR_AMBIENTE") == 2 and not lote.interrompido
+
+
+def test_falha_conhecida_depois_da_fatura_vira_verificar_nunca_erro_repetivel():
+    ex = Executor(ANEXO={"situacao": "ERRO", "resultado_planilha": "Falha ao Anexar Boleto"})
+    itens = (ITEM, ItemFila(3, "AUTO-2", "AAA1A11", "C100"))
+    lote, dest = rodar(ex, itens=itens)
+    assert dest.gravados[0][1] == "VERIFICAR" and "fatura FT-1 incluída" in dest.gravados[0][2]
+    assert not lote.interrompido and len(dest.gravados) == 2
 
 
 @pytest.mark.parametrize("situacao,esperado", [
@@ -82,6 +124,7 @@ def test_registro_inexistente_refaz_como_avulso_e_cancela_lcto():
     ("JA_FATURADO", ("JA_FATURADO", "Já Faturado")),
     ("JA_FATURADO_LOTE", ("JA_FATURADO", "Avulso Faturado em Lote")),
     ("BOLETO_TITULO", ("ERRO", "Boleto Titulo")),
+    ("MULTA_CANCELADA", ("MULTA_CANCELADA", "Multa Cancelada")),
 ])
 def test_resultados_da_pesquisa_encerram_a_linha_sem_faturar(situacao, esperado):
     ex = Executor(pesquisa={"situacao": situacao})
@@ -105,6 +148,7 @@ def test_estado_incerto_para_a_fila_e_nao_repete_nada():
     itens = (ITEM, ItemFila(3, "AUTO-2", "AAA1A11", "C100"))
     lote, dest = rodar(ex, itens=itens)
     assert lote.interrompido and lote.motivo == "ESTADO_INDETERMINADO"
+    assert dest.gravados[0][1] == "VERIFICAR" and dest.gravados[0][2].startswith("Estado incerto | etapa EMAIL")
     assert len(dest.gravados) == 1 and ex.chamadas.count("EMAIL") == 1  # AUTO-2 não roda; nada é repetido
 
 
@@ -118,11 +162,12 @@ def test_excecao_na_classificacao_nao_para_a_fila():
     assert dest.gravados[0][1] == "ERRO" and not lote.interrompido
 
 
-def test_pdf_nao_confirmado_para_a_fila():
+def test_pdf_nao_confirmado_vira_verificar_sem_anexar_nem_enviar():
     ex = Executor(SALVAR_PDF={**OK, "auto": "AUTO-1", "pdf_validado": True, "arquivo_novo_confirmado": False,
                               "caminho_pdf": "b.pdf"})
-    lote, _ = rodar(ex)
-    assert lote.interrompido and lote.motivo == "PDF_NAO_CONFIRMADO" and "ANEXO" not in ex.chamadas
+    lote, dest = rodar(ex)
+    assert dest.gravados[0][1] == "VERIFICAR" and dest.gravados[0][2].startswith("Boleto não confirmado")
+    assert "ANEXO" not in ex.chamadas and "EMAIL" not in ex.chamadas and not lote.interrompido
 
 
 def test_resultado_nao_gravado_para_a_fila():

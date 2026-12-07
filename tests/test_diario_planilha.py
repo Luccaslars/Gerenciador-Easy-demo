@@ -10,13 +10,20 @@ def r(auto, situacao, registrado=True, parar=False):
     return ResultadoLinha(2, auto, situacao, "x", resultado_registrado=registrado, interromper_lote=parar)
 
 
-def test_diario_bloqueia_concluido_e_libera_erro_registrado(tmp_path):
+def test_diario_libera_tentativas_terminadas_e_guarda_a_anterior(tmp_path):
     d = Diario(tmp_path / "h.db")
-    for auto, situacao in (("A", "PROCESSAR"), ("B", "ERRO"), ("C", "NAO_ENCONTRADO"), ("D", "JA_FATURADO")):
+    situacoes = (("A", "PROCESSAR"), ("B", "ERRO"), ("C", "NAO_ENCONTRADO"), ("D", "JA_FATURADO"), ("E", "VERIFICAR"))
+    for auto, situacao in situacoes:
         d.iniciar(auto)
         d.concluir(r(auto, situacao))
-    assert [d.pode_repetir(a) for a in "ABCD"] == [False, True, True, False]
+    # Terminou e foi gravado: pode rodar de novo; quem barra faturar duas vezes é a pesquisa
+    assert all(d.pode_repetir(a) for a in "ABCDE")
+    assert [d.estado(a) for a in "AE"] == ["CONCLUIDO", "CONCLUIDO"]
     assert d.pendencias() == []
+    d.iniciar("A")
+    d.concluir(r("A", "JA_FATURADO"))
+    eventos = d.conn.execute("SELECT estado FROM eventos WHERE auto = 'A' ORDER BY id").fetchall()
+    assert [e[0] for e in eventos] == ["EM_ANDAMENTO", "CONCLUIDO", "EM_ANDAMENTO", "JA_FATURADO"]
 
 
 def test_diario_pendencia_bloqueia_a_fila_ate_conferencia(tmp_path):
@@ -26,8 +33,8 @@ def test_diario_pendencia_bloqueia_a_fila_ate_conferencia(tmp_path):
     d.concluir(r("Y", "ERRO", parar=True))
     assert {p[0] for p in d.pendencias()} == {"X", "Y"}
     assert d.confirmar_recuperacao("Y", "conferido")
-    assert d.estado("Y") == "RECUPERACAO_CONFIRMADA" and not d.pode_repetir("Y")
-    assert [p[0] for p in d.pendencias()] == ["X"]
+    assert d.estado("Y") == "RECUPERACAO_CONFIRMADA" and d.pode_repetir("Y")
+    assert [p[0] for p in d.pendencias()] == ["X"] and not d.pode_repetir("X")
 
 
 def planilha(tmp_path, cabecalho, *linhas):

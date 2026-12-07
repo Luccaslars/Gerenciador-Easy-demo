@@ -7,6 +7,9 @@ navegador; se a tela do sistema mudar, só este arquivo muda.
 Abas: a aba MULTAS fica fixa (pesquisa). Detalhes, contrato, faturamento e
 e-mail abrem numa aba temporária, fechada ao fim de cada linha.
 
+A grade de multas é lida pelo cabeçalho (nome da coluna), não pela posição: se o
+sistema ganhar ou trocar uma coluna, a leitura continua certa ou falha avisando.
+
 Repetição: só se repete ABRIR UMA PÁGINA (até 3 vezes, com espera crescente),
 porque abrir de novo não altera nada. Cliques que salvam, lançam, faturam ou
 enviam nunca são repetidos aqui.
@@ -46,9 +49,7 @@ class ExecutorPortal:
         self._pdf_browser: Browser | None = None
         self.etapas = {
             "PREPARACAO": self.preparacao, "PESQUISA": self.pesquisa,
-            "CLASSIFICACAO": self.classificacao, "RECLASSIFICACAO_AVULSO": self.classificacao,
-            "CONTRATO": self.contrato, "CONTRATO_AVULSO": self.contrato,
-            "FATURAMENTO": self.faturamento, "FATURAMENTO_AVULSO": self.faturamento,
+            "CLASSIFICACAO": self.classificacao, "CONTRATO": self.contrato, "FATURAMENTO": self.faturamento,
             "GERAR_BOLETO": self.gerar_boleto, "SALVAR_PDF": self.salvar_pdf,
             "FINALIZAR_BOLETO": self.finalizar_boleto, "ANEXO": self.anexo, "EMAIL": self.email,
             "RECUPERAR_AMBIENTE": self.recuperar_ambiente,
@@ -89,6 +90,9 @@ class ExecutorPortal:
         page.wait_for_load_state("domcontentloaded")
 
     # ------------------------------------------------------------------ etapas
+    def _sessao_perdida(self) -> bool:
+        return "/login" in self.multas.url or self.multas.locator("#usuario").count() > 0
+
     def preparacao(self) -> dict:
         p = self.multas
         p.goto(self._url("/login"), wait_until="domcontentloaded")
@@ -105,38 +109,54 @@ class ExecutorPortal:
     def pesquisa(self, auto: str) -> dict:
         p = self.multas
         self._abrir(p, "/multas")
+        if self._sessao_perdida():
+            return {"situacao": "CONEXAO_PERDIDA", "erro": "SESSAO_EXPIRADA"}
         p.fill("#campo-auto", auto)
         p.click("#pesquisar")
         self._carregou(p)
         if p.locator("#erro-503").count():  # a busca é só leitura: abrir pela URL é equivalente
             self._abrir(p, f"/multas?auto={auto}")
+        if self._sessao_perdida():
+            return {"situacao": "CONEXAO_PERDIDA", "erro": "SESSAO_EXPIRADA"}
         if p.locator("#sem-registro").count():
             return {"situacao": "SEM_REGISTRO"}
-        linhas = p.locator("#tbresult tr.registro")
-        if linhas.count() > 1:
-            return {"situacao": "MULTIPLO", "quantidade": linhas.count()}
-        c = [td.inner_text().strip() for td in linhas.first.locator("td").all()]
-        if c[0] != auto:
+        colunas = [th.inner_text().strip().upper() for th in p.locator("#tbresult tr").first.locator("th").all()]
+        faltam = {"AUTO", "FILIAL", "CONTRATO", "LCTO", "RECEITA", "MOTORISTA", "FATURADO", "STATUS"} - set(colunas)
+        if faltam:
+            return {"situacao": "ERRO", "resultado_planilha": "Grade de multas sem as colunas esperadas",
+                    "erro": "COLUNAS_AUSENTES"}
+        col = {nome: i for i, nome in enumerate(colunas)}
+        # Um cadastro refeito deixa o Auto repetido na grade, com a linha antiga cancelada.
+        # Só as linhas não canceladas contam; ícone ilegível conta como NÃO cancelada.
+        ativas = [ln for ln in p.locator("#tbresult tr.registro").all()
+                  if not ln.locator("td").nth(col["STATUS"]).locator('.fa-c[title="Multa Cancelada"]').count()]
+        if not ativas:
+            return {"situacao": "MULTA_CANCELADA"}
+        if len(ativas) > 1:
+            return {"situacao": "MULTIPLO", "quantidade": len(ativas)}
+        linha = ativas[0]
+        celulas = linha.locator("td")
+        c = {nome: celulas.nth(i).inner_text().strip() for nome, i in col.items() if nome}
+        if c["AUTO"] != auto:
             return {"situacao": "ERRO", "resultado_planilha": "Auto divergente na grade", "erro": "AUTO_DIVERGENTE"}
-        receita, motorista, faturado = c[5], c[6], c[7]
-        if receita.upper().startswith("TÍTULO"):
+        if c["RECEITA"].upper().startswith("TÍTULO"):
             return {"situacao": "BOLETO_TITULO"}
-        if "FATURA" in motorista.upper():
+        if "FATURA" in c["MOTORISTA"].upper():
             return {"situacao": "JA_FATURADO_LOTE"}
-        if faturado == "Sim":
+        if c["FATURADO"] == "Sim":
             return {"situacao": "JA_FATURADO"}
-        lct = linhas.first.locator("td").nth(4)
+        lct = celulas.nth(col["LCTO"])
         check, x = lct.locator(".fa-check").count() > 0, lct.locator(".fa-times").count() > 0
-        self.detalhes_id[auto] = linhas.first.get_attribute("data-id")
+        self.detalhes_id[auto] = linha.get_attribute("data-id")
         return {
-            "situacao": "PROCESSAR", "filial": c[2],
-            "situacao_contrato": "COM_CONTRATO" if c[3] else "SEM_CONTRATO",
+            "situacao": "PROCESSAR", "filial": c["FILIAL"],
+            "situacao_contrato": "COM_CONTRATO" if c["CONTRATO"] else "SEM_CONTRATO",
             "situacao_lct": "COM_LCT" if check and not x else "SEM_LCT" if x and not check else "LCT_DESCONHECIDO",
-            "contrato": c[3],
+            "contrato": c["CONTRATO"],
         }
 
-    def classificacao(self, filial: str, situacao_contrato: str, situacao_lct: str, motivo_avulso_forcado: str) -> dict:
-        return classificar_faturamento(filial, situacao_contrato, situacao_lct, motivo_avulso_forcado)
+    def classificacao(self, filial: str, situacao_contrato: str, situacao_lct: str) -> dict:
+        return classificar_faturamento(filial, situacao_contrato, situacao_lct)
 
     def contrato(self, auto: str, acao_lct: str) -> dict:
         if acao_lct == "OK":
@@ -162,9 +182,10 @@ class ExecutorPortal:
             self._abrir(t, url_contrato)  # a tela não carregou: reabrir para CONFERIR (só leitura)
         confirmado = t.locator("#lct-status").count() and t.locator("#lct-status").inner_text().strip() == esperado
         if not confirmado:
-            # Clicou, mas não deu para confirmar: o Lcto pode ou não ter sido alterado.
-            return {"situacao": "ERRO", "resultado": "LCT_INDETERMINADO",
-                    "resultado_planilha": "Lcto Pendente de Confirmação | Verificar contrato antes de repetir"}
+            # Clicou, mas a tela não confirmou o Lcto esperado: o contrato pode ter sido salvo.
+            # O fluxo grava Verificar "Contrato não confirmado" e nunca repete o clique.
+            return {"situacao": "ERRO", "resultado": "RETORNO_NAO_CONFIRMADO", "interromper_lote": True,
+                    "resultado_planilha": f"Lcto esperado: {esperado}"}
         return {"situacao": "PROCESSAR", "resultado": ok}
 
     def faturamento(self, auto: str, codigo_cliente: str, tipo_faturamento: str, filial_emissao: str,
@@ -181,8 +202,8 @@ class ExecutorPortal:
         t.click("#gerar-fatura")
         self._carregou(t)
         if t.locator("#nenhum-registro").count():
-            return {"situacao": "ERRO", "resultado_planilha": "Registro Inexistente",
-                    "erro": "CLIENTE_NAO_ENCONTRADO", "fallback_avulso": True}
+            # Nada foi faturado; o fluxo manda a linha para Faturamento Manual.
+            return {"situacao": "ERRO", "resultado_planilha": "Registro Inexistente", "erro": "CLIENTE_NAO_ENCONTRADO"}
         erros = t.locator(".mensagem-erro").all_inner_texts()
         if erros:  # o sistema recusou antes de gravar: estado conhecido
             return {"situacao": "ERRO", "resultado_planilha": "Falha ao Processar Faturamento | " + " | ".join(erros)}
@@ -267,11 +288,21 @@ class ExecutorPortal:
         if auto:  # print da tela como evidência antes de limpar o ambiente
             self.capturar_tela(self.cfg.pasta_evidencias / f"{auto}_{time.strftime('%H%M%S')}.png")
         self._fechar_temp()
-        try:
-            self._abrir(self.multas, "/multas")
-            ok = self.multas.locator("#campo-auto").count() == 1
-        except Exception:  # noqa: BLE001
-            ok = False
+        ok = False
+        # Sessão expirada ou sistema fora: refaz o login algumas vezes antes de desistir.
+        # (Na produção a espera vai até 10 minutos e o operador pode Parar durante ela.)
+        for tentativa in range(1, MAX_TENTATIVAS_ABRIR + 1):
+            try:
+                self._abrir(self.multas, "/multas")
+                if self._sessao_perdida():
+                    self.preparacao()
+                    self._abrir(self.multas, "/multas")
+                ok = self.multas.locator("#campo-auto").count() == 1
+            except Exception:  # noqa: BLE001
+                ok = False
+            if ok:
+                break
+            time.sleep(self.cfg.espera_base_s * tentativa)
         return {"situacao": "PRONTO" if ok else "ERRO", "multas_ok": ok}
 
     # ------------------------------------------------------------------ evidências

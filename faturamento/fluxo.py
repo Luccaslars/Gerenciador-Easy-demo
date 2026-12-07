@@ -7,15 +7,20 @@ falsos nos testes.
 
     PREPARACAO (uma vez)
     por linha:  PESQUISA → CLASSIFICACAO → CONTRATO → FATURAMENTO
-                [Registro Inexistente → RECLASSIFICACAO_AVULSO → CONTRATO_AVULSO → FATURAMENTO_AVULSO]
                 → GERAR_BOLETO → SALVAR_PDF → FINALIZAR_BOLETO → ANEXO → EMAIL
-                → GRAVAR_RESULTADO [→ RECUPERAR_AMBIENTE se houve erro]
+                → GRAVAR_RESULTADO [→ RECUPERAR_AMBIENTE se houve Erro ou Verificar]
 
-Princípio de segurança: a sequência NÃO repete ações. Se o estado ficar incerto
-(a etapa falhou depois de poder ter alterado algo, devolveu algo inesperado ou
-avisou que não conseguiu confirmar), a linha é gravada e a fila inteira para,
-esperando conferência humana. Repetir às cegas pode lançar em dobro, faturar em
-dobro ou mandar dois e-mails ao cliente.
+Princípio de segurança: a sequência NÃO repete ações. Três desfechos para uma falha:
+
+- Erro: nada foi alterado no sistema (pesquisa, classificação, contrato recusado
+  antes de salvar). A linha pode rodar de novo; a fila segue.
+- Verificar: o que aconteceu é conhecido, mas pede uma pessoa (Faturamento Manual,
+  Contrato não confirmado, fatura incluída e boleto/anexo sem confirmação). Nada é
+  repetido sozinho; a fila segue se o ambiente voltar a um estado conhecido.
+- Estado incerto: a ação pode ter acontecido e não há como saber (exceção depois de
+  um clique com efeito, e-mail sem confirmação). A linha é gravada e a fila inteira
+  para, esperando conferência humana. Repetir às cegas pode lançar em dobro, faturar
+  em dobro ou mandar dois e-mails ao cliente.
 """
 from __future__ import annotations
 
@@ -83,9 +88,22 @@ PESQUISA_SEM_CONTINUACAO = {
     "JA_FATURADO": ("JA_FATURADO", "Já Faturado"),
     "JA_FATURADO_LOTE": ("JA_FATURADO", "Avulso Faturado em Lote"),
     "BOLETO_TITULO": ("ERRO", "Boleto Titulo"),
+    # Todas as linhas do Auto na grade estão canceladas (cadastro refeito): nada a faturar
+    "MULTA_CANCELADA": ("MULTA_CANCELADA", "Multa Cancelada"),
+    # Sessão expirada ou sistema fora do ar durante a pesquisa (só leitura): a recuperação
+    # refaz o login e a fila segue
+    "CONEXAO_PERDIDA": ("CONEXAO_PERDIDA", "Conexão Perdida | etapa PESQUISA"),
 }
 # Etapas que só leem/decidem: uma falha nelas não deixa nada pela metade no sistema
-SEM_EFEITO = {"CLASSIFICACAO", "RECLASSIFICACAO_AVULSO"}
+SEM_EFEITO = {"CLASSIFICACAO"}
+# Faturamento PADRÃO que não dá para fazer pela automação: nada foi faturado e a linha
+# vai para uma pessoa. Antes havia um "plano B" (refazer como AVULSO cancelando o
+# lançamento no contrato); ele foi retirado porque mandava para o avulso casos que
+# precisavam de análise humana.
+FATURAMENTO_MANUAL = {
+    "CLIENTE_NAO_ENCONTRADO": "cliente sem registro no faturamento",
+    "AUTO_NAO_ENCONTRADO_FATURA": "Auto não aparece na lista de itens do cliente",
+}
 
 
 class FluxoFaturamento:
@@ -100,7 +118,8 @@ class FluxoFaturamento:
     def _falhar(mensagem: str, *, parar: bool = False, motivo: str = "") -> None:
         raise _FimLinha(mensagem, parar=parar, motivo=motivo)
 
-    def _passo(self, etapa: str, parametros: dict[str, str], etapas: list[str]) -> dict:
+    def _passo(self, etapa: str, parametros: dict[str, str], etapas: list[str], *,
+               verificar_se_interromper: bool = False) -> dict:
         etapas.append(etapa)
         try:
             dados = self.executor.executar(etapa, dict(parametros))
@@ -112,6 +131,12 @@ class FluxoFaturamento:
             self._falhar("Retorno da etapa inválido", parar=True, motivo="RETORNO_INVALIDO")
         codigos = [str(dados.get("resultado", "")), str(dados.get("erro", ""))]
         incerto = any("INDETERMIN" in c or "INCONCLUSIV" in c for c in codigos)
+        if dados.get("interromper_lote") is True and not incerto and verificar_se_interromper:
+            # O contrato pode ter sido salvo, mas a volta à grade não confirmou o Lcto esperado.
+            # Não é repetível (lançaria de novo), e também não é incerto o bastante para parar
+            # a fila: vira Verificar e segue se o ambiente for recuperado.
+            raise _FimLinha("Contrato não confirmado | conferir Lcto e contrato antes de repetir | "
+                            + str(dados.get("resultado_planilha") or ""), situacao="VERIFICAR")
         if incerto or dados.get("interromper_lote") is True:
             self._falhar(dados.get("resultado_planilha") or "Etapa exige conferência antes de repetir",
                          parar=True, motivo="ESTADO_INDETERMINADO" if incerto else "INTERRUPCAO_SOLICITADA")
@@ -125,24 +150,23 @@ class FluxoFaturamento:
                          motivo="ETAPA_REJEITADA" if parar else "")
 
     # ------------------------------------------------------------------ blocos
-    def _classificar(self, ctx: dict, etapas: list[str], *, forcado: bool = False) -> None:
-        dados = self._passo("RECLASSIFICACAO_AVULSO" if forcado else "CLASSIFICACAO", {
+    def _classificar(self, ctx: dict, etapas: list[str]) -> None:
+        dados = self._passo("CLASSIFICACAO", {
             "filial": ctx["filial"], "situacao_contrato": ctx["situacao_contrato"],
             "situacao_lct": ctx["situacao_lct"],
-            "motivo_avulso_forcado": "REGISTRO_INEXISTENTE" if forcado else "",
         }, etapas)
         self._exigir_processar(dados, mensagem="Erro ao Classificar Faturamento")
         for chave in ("tipo_faturamento", "acao_lct", "filial_emissao", "filial_financeira",
                       "banco_fatura", "tratamento_avulso"):
             ctx[chave] = dados[chave]
-        if forcado and ctx["tipo_faturamento"] != "AVULSO":
-            self._falhar("Falha ao Reclassificar Registro Inexistente como Avulso")
 
-    def _contrato(self, ctx: dict, item: ItemFila, etapas: list[str], *, avulso: bool = False) -> None:
-        dados = self._passo("CONTRATO_AVULSO" if avulso else "CONTRATO",
-                            {"auto": item.auto, "acao_lct": ctx["acao_lct"]}, etapas)
+    def _contrato(self, ctx: dict, item: ItemFila, etapas: list[str]) -> None:
+        dados = self._passo("CONTRATO", {"auto": item.auto, "acao_lct": ctx["acao_lct"]}, etapas,
+                            verificar_se_interromper=True)
         self._exigir_processar(dados, mensagem="Falha ao Processar Contrato")
         resultado = dados.get("resultado")
+        if resultado == "LCT_LANCADO":
+            ctx["lct_lancado_nesta_linha"] = "sim"
         if resultado in {"LCT_LANCADO", "JA_COM_LCT"}:
             ctx["situacao_lct"] = "COM_LCT"
         elif resultado in {"LCT_CANCELADO", "JA_SEM_LCT"}:
@@ -151,40 +175,39 @@ class FluxoFaturamento:
             self._falhar("Retorno do contrato não reconhecido", parar=True, motivo="RETORNO_INVALIDO")
         ctx["acao_lct"] = "OK"
 
-    def _faturar(self, ctx: dict, item: ItemFila, etapas: list[str], *, avulso: bool = False) -> bool:
-        """Devolve True quando o PADRÃO pede o fallback para AVULSO (registro inexistente)."""
-        dados = self._passo("FATURAMENTO_AVULSO" if avulso else "FATURAMENTO", {
+    def _faturar(self, ctx: dict, item: ItemFila, etapas: list[str]) -> None:
+        dados = self._passo("FATURAMENTO", {
             "auto": item.auto, "codigo_cliente": item.codigo, "tipo_faturamento": ctx["tipo_faturamento"],
             "filial_emissao": ctx["filial_emissao"], "filial_financeira": ctx["filial_financeira"],
             "banco_fatura": ctx["banco_fatura"], "tratamento_avulso": ctx["tratamento_avulso"],
         }, etapas)
-        if (dados["situacao"] == "ERRO" and ctx["tipo_faturamento"] == "PADRAO"
-                and dados.get("fallback_avulso") is True and not avulso):
-            return True
+        motivo_manual = FATURAMENTO_MANUAL.get(str(dados.get("erro", "")))
+        if dados["situacao"] == "ERRO" and ctx["tipo_faturamento"] == "PADRAO" and motivo_manual:
+            lct = "; Lcto lançado nesta linha" if ctx.get("lct_lancado_nesta_linha") else ""
+            raise _FimLinha(f"Faturamento Manual | {motivo_manual}; nada faturado{lct}", situacao="VERIFICAR")
         self._exigir_processar(dados, mensagem="Falha ao Processar Faturamento")
         fatura = dados.get("fatura")
         if not isinstance(fatura, str) or not fatura.strip():
-            self._falhar("Faturamento sem fatura confirmada", parar=True, motivo="FATURA_AUSENTE")
+            raise _FimLinha("Faturamento não confirmado | fatura pode ter sido incluída; conferir antes de repetir",
+                            situacao="VERIFICAR")
         ctx["fatura"] = fatura
-        return False
 
     def _boleto_anexo_email(self, ctx: dict, item: ItemFila, etapas: list[str]) -> str:
+        """Daqui em diante a fatura existe: falha conhecida vira Verificar (ver `_linha`)."""
         p = {"auto": item.auto, "fatura": ctx["fatura"]}
-        self._exigir_processar(self._passo("GERAR_BOLETO", p, etapas), mensagem="Falha ao Gerar Boleto", parar=True)
+        self._exigir_processar(self._passo("GERAR_BOLETO", p, etapas), mensagem="Falha ao Gerar Boleto")
 
         pdf = self._passo("SALVAR_PDF", p, etapas)
-        self._exigir_processar(pdf, mensagem="Boleto Pendente de Confirmação", parar=True)
-        if (pdf.get("auto") != item.auto or pdf.get("pdf_validado") is not True
+        if (pdf["situacao"] != "PROCESSAR" or pdf.get("auto") != item.auto or pdf.get("pdf_validado") is not True
                 or pdf.get("arquivo_novo_confirmado") is not True or not pdf.get("caminho_pdf")):
-            self._falhar("Boleto Pendente de Confirmação", parar=True, motivo="PDF_NAO_CONFIRMADO")
+            self._falhar("Boleto não confirmado | conferir boleto e enviar manualmente")
 
-        self._exigir_processar(self._passo("FINALIZAR_BOLETO", p, etapas),
-                               mensagem="Falha ao Finalizar Boleto", parar=True)
+        self._exigir_processar(self._passo("FINALIZAR_BOLETO", p, etapas), mensagem="Falha ao Finalizar Boleto")
 
         anexo = self._passo("ANEXO", {"auto": item.auto, "caminho_boleto": pdf["caminho_pdf"]}, etapas)
         self._exigir_processar(anexo, mensagem="Falha ao Anexar Boleto")
         if anexo.get("resultado") not in {"ANEXO_OK", "JA_ANEXADO"} or anexo.get("boleto_encontrado") is not True:
-            self._falhar("Anexo do boleto não confirmado", parar=True, motivo="ANEXO_NAO_CONFIRMADO")
+            self._falhar("Anexo do boleto não confirmado")
 
         email = self._passo("EMAIL", {"auto": item.auto}, etapas)
         self._exigir_processar(email, mensagem="Falha no Email")
@@ -196,7 +219,7 @@ class FluxoFaturamento:
     def _linha(self, item: ItemFila) -> ResultadoLinha:
         etapas: list[str] = []
         ctx: dict[str, str] = {"fatura": "", "tipo_faturamento": ""}
-        situacao, resultado, parar, motivo, fallback = "ERRO", "", False, "", False
+        situacao, resultado, parar, motivo = "ERRO", "", False, ""
         try:
             if self.destino.conferir(item) is not True:
                 return ResultadoLinha(item.linha, item.auto, "ERRO", "Linha não corresponde à leitura",
@@ -213,23 +236,24 @@ class FluxoFaturamento:
 
             self._classificar(ctx, etapas)
             self._contrato(ctx, item, etapas)
-            fallback = self._faturar(ctx, item, etapas)
-            if fallback:  # PADRÃO sem cadastro do cliente -> refaz como AVULSO
-                self._classificar(ctx, etapas, forcado=True)
-                self._contrato(ctx, item, etapas, avulso=True)
-                self._faturar(ctx, item, etapas, avulso=True)
-                fallback = False
+            self._faturar(ctx, item, etapas)
             resultado = self._boleto_anexo_email(ctx, item, etapas)
             situacao = "PROCESSAR"
         except _FimLinha as fim:
             situacao, resultado, parar, motivo = fim.situacao, fim.mensagem, fim.parar, fim.motivo
-            if fallback:
-                resultado = "Registro Inexistente | Avulso | " + resultado
+            if parar:
+                # Estado incerto: a linha vira Verificar e a fila para até alguém conferir no sistema.
+                situacao = "VERIFICAR"
+                resultado = f"Estado incerto | etapa {etapas[-1] if etapas else '?'}; conferir no sistema antes de repetir | {resultado}"
+            elif ctx["fatura"] and situacao == "ERRO":
+                # Depois da fatura incluída, repetir a linha faturaria de novo: nunca é Erro repetível.
+                situacao = "VERIFICAR"
+                resultado = f"{resultado} | fatura {ctx['fatura']} incluída; conferir e concluir manualmente"
         except Exception:
-            situacao, resultado, parar, motivo = ("ERRO", "Falha de controle | Conferir estado antes de repetir",
+            situacao, resultado, parar, motivo = ("VERIFICAR", "Estado incerto | Falha de controle | Conferir estado antes de repetir",
                                                   True, "CONTROLE_INDETERMINADO")
 
-        etapa_erro = etapas[-1] if situacao == "ERRO" and etapas else ""
+        etapa_erro = etapas[-1] if situacao in ("ERRO", "VERIFICAR") and etapas else ""
         etapas.append("GRAVAR_RESULTADO")
         try:
             confirmacao = self.destino.registrar(item, resultado, situacao, tuple(etapas))
@@ -243,7 +267,7 @@ class FluxoFaturamento:
                                   interromper_lote=True, motivo_interrupcao="RESULTADO_NAO_REGISTRADO")
 
         recuperado = None
-        if situacao == "ERRO" or parar:
+        if situacao in ("ERRO", "VERIFICAR", "CONEXAO_PERDIDA") or parar:
             # Depois de qualquer erro, o navegador volta a um estado conhecido. Se não
             # der para confirmar isso, a fila para: o próximo item não pode herdar lixo.
             etapas.append("RECUPERAR_AMBIENTE")
