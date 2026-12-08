@@ -195,7 +195,7 @@ class NavegadorPortal:
         celulas = {nome: ln.locator("td").nth(i).inner_text().strip() for nome, i in col.items()}
         id_ = ln.get_attribute("data-id") or ""
         self.ids[auto] = id_
-        return PesquisaGrade("OK", LinhaGrade(ln, celulas, id_), 1, len(exatas), col)
+        return PesquisaGrade("OK", LinhaGrade(ln, celulas, id_), ativas=1, total=len(exatas), colunas=col)
 
     def recuperar_ambiente(self, auto: str = "") -> dict:
         if auto:  # print da tela como evidência antes de limpar o ambiente

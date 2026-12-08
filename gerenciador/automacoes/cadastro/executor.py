@@ -1,7 +1,8 @@
 """Executor das etapas do Cadastro de Multas no portal (Playwright)."""
 from __future__ import annotations
 
-import re
+import time
+from typing import Callable
 
 from playwright.sync_api import Page, Playwright
 from playwright.sync_api import TimeoutError as PWTimeout
@@ -33,6 +34,8 @@ class ExecutorCadastro(NavegadorPortal):
 
     def pesquisa_originaria(self, originaria: str) -> dict:
         g = self.pesquisar_grade(originaria)
+        if g.situacao == "CONEXAO_PERDIDA":
+            return {"situacao": "CONEXAO_PERDIDA", "erro": g.erro}
         if g.situacao == "SEM_REGISTRO":
             return {"situacao": "VERIFICAR", "resultado_planilha": "Cadastrar Originária"}
         if g.situacao == "MULTA_CANCELADA":
@@ -73,12 +76,16 @@ class ExecutorCadastro(NavegadorPortal):
         t.fill(seletor, valor)
         t.dispatch_event(seletor, "change")
 
-    def _aguardar_valor(self, t: Page, seletor: str) -> str:
-        try:
-            t.wait_for_function(f"document.querySelector('{seletor}').value !== ''", timeout=3000)
-        except PWTimeout:
-            pass
-        return t.input_value(seletor)
+    @staticmethod
+    def _aguardar_valor(t: Page, seletor: str, desistir: Callable[[], bool] = lambda: False,
+                        limite_s: float = 3.0) -> str:
+        """Espera o sistema preencher o campo; para antes se `desistir()` (ex.: alerta de placa já veio)."""
+        fim = time.monotonic() + limite_s
+        while True:
+            valor = t.input_value(seletor)
+            if valor or desistir() or time.monotonic() >= fim:
+                return valor
+            t.wait_for_timeout(100)   # deixa os eventos (inclusive o alerta) serem entregues
 
     def preencher(self, auto: str, enquadramento: str, orgao: str, nic: bool = False, data: str = "", hora: str = "",
                   placa: str = "", valor: str = "") -> dict:
@@ -100,7 +107,8 @@ class ExecutorCadastro(NavegadorPortal):
                 self._campo(t, "#auto", auto)
                 self._campo(t, "#enquadramento", enquadramento)
                 self._campo(t, "#placa", placa)
-                empresa = self._aguardar_valor(t, "#empresa")   # preenchida pelo sistema: conferida, nunca digitada
+                # Empresa é preenchida pelo sistema: conferida, nunca digitada. O alerta de placa encerra a espera.
+                empresa = self._aguardar_valor(t, "#empresa", lambda: AVISO_PLACA in d.vistos)
                 if AVISO_PLACA in d.desconhecidos:
                     return {"situacao": "ERRO", "resultado_planilha": "Verificar Placa"}
                 if not empresa:
@@ -131,20 +139,29 @@ class ExecutorCadastro(NavegadorPortal):
         if not enviado:
             texto = desconhecidos[0][:80] if desconhecidos else "sem confirmação"
             return {"situacao": "ERRO", "resultado_planilha": f"Popup desconhecido | {texto}"}   # nada enviado
-        try:
-            t.wait_for_url(re.compile(r"/multas\?auto="), timeout=self.cfg.timeout_envio_ms)
+        try:   # volta à grade (sucesso) ou o formulário com a recusa do sistema
+            t.locator("#tbresult, #sem-registro, .mensagem-erro").first.wait_for(timeout=self.cfg.timeout_envio_ms)
         except PWTimeout:
             pass   # a confirmação decide pela grade
         return {"situacao": "PROCESSAR", "enviado": True}
 
     def confirmar(self, auto: str, placa: str) -> dict:
-        """Confirma Auto e placa exatos na grade de volta (uma linha cancelada antiga não conta)."""
+        """Confirma Auto e placa exatos na grade de volta (uma linha cancelada antiga não conta).
+
+        Recusa do sistema depois do Incluir é ERRO conhecido (o fluxo transforma em Verificar,
+        porque o ponto sem volta já passou). Grade sem a linha exata é estado incerto.
+        """
         t = self.temp
-        if t.locator(".mensagem-erro").count() or "/multas?auto=" not in t.url or t.locator("#erro-503").count():
-            if t.locator(".mensagem-erro").count():
-                return {"situacao": "ERRO", "resultado": "CADASTRO_INDETERMINADO",
-                        "resultado_planilha": "Cadastro não confirmado | " + t.locator(".mensagem-erro").first.inner_text()}
+        if t is None or t.is_closed():
+            t = self.aba_temp(f"/multas?auto={auto}")
+        erros = t.locator(".mensagem-erro")
+        if erros.count():
+            return {"situacao": "ERRO", "resultado_planilha": "Sistema recusou | " + erros.first.inner_text().strip()}
+        if "/multas?auto=" not in t.url or t.locator("#erro-503").count() or self.sessao_perdida(t):
             self.abrir(t, f"/multas?auto={auto}")   # reabrir a grade é só leitura
+            if self.sessao_perdida(t):
+                return {"situacao": "ERRO", "resultado": "CADASTRO_INDETERMINADO",
+                        "resultado_planilha": "Cadastro não confirmado | sessão perdida; conferir no sistema"}
         g = self.ler_grade(auto, t)
         if g.situacao != "OK" or g.linha["PLACA"] != placa:
             return {"situacao": "ERRO", "resultado": "CADASTRO_INDETERMINADO",
