@@ -18,13 +18,16 @@ Esta demo acompanha a **versão 0.5.0** do Gerenciador Easy (dezembro de 2026).
 > marca, URL, filial, banco ou dado real. A sequência de etapas, as regras de classificação e as
 > barreiras de segurança seguem o desenho da versão em produção**, em escala reduzida.
 
-| Janela principal (Cadastro, depois da fila) | Visão Geral e histórico |
+| Página de uma automação (Cadastro, depois da fila) | Visão Geral e histórico |
 |---|---|
-| ![Página de uma automação](docs/img/05-interface-cadastro.png) | ![Visão Geral](docs/img/06-visao-geral.png) |
+| ![Página do Cadastro](docs/img/09-pagina-cadastro-resultado.png) | ![Visão Geral](docs/img/10-visao-geral.png) |
+| ![Página da Despesa pronta para iniciar](docs/img/05-pagina-despesa-pronta.png) | ![Página da Despesa com o resultado](docs/img/06-pagina-despesa-resultado.png) |
 
-Widget flutuante (sempre por cima, com a fila pausada):
+Widget flutuante, sempre por cima, compacto e expandido (com a fila em andamento):
 
-![Widget flutuante](docs/img/07-widget-flutuante.png)
+| | |
+|---|---|
+| ![Widget compacto](docs/img/07-widget-compacto.png) | ![Widget expandido](docs/img/08-widget-expandido.png) |
 
 ## Na vida real
 
@@ -77,8 +80,8 @@ Status, Resultado e Detalhe, o log estruturado (JSON Lines) e o diário SQLite.
 - **Página da automação:** planilha, aba, parâmetros da ficha (por exemplo a pasta das
   notificações do Cadastro), tabela com caixas de seleção por linha, **Iniciar / Pausar / Parar**,
   barra de progresso e **Abrir resultados**. Linhas pintadas por desfecho.
-- **Widget flutuante**, sempre por cima e arrastável: progresso, Auto e etapa atuais, contagens,
-  Pausar/Continuar e Parar, sem precisar abrir a janela.
+- **Widget flutuante**, sempre por cima e arrastável, compacto ou expandido: progresso, Auto e etapa
+  atuais, contagens, Pausar/Continuar, Parar e Abrir app, sem precisar abrir a janela.
 - **Pausar e Parar agem entre dois registros.** Uma operação no sistema nunca fica pela metade
   por causa de um clique: o registro em andamento termina, e só então a fila pausa ou encerra. As
   linhas não executadas continuam **Pendente**.
