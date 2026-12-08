@@ -9,7 +9,7 @@ núcleo comum, widget flutuante, Pausar/Parar, histórico, tudo contra o portal 
 **Nenhum código da empresa copiado**, nenhuma marca, URL, filial, banco ou dado real: só dados fictícios
 (FrotaDemo, `example.invalid`). O repositório será renomeado para `gerenciador-easy-demo` no fim, pelo dono.
 
-## Pronto (não testado ainda, nada foi executado desde a reestruturação)
+## Pronto (executado e testado: ver 'Automações e testes concluídos' abaixo)
 - `gerenciador/nucleo/`: `fluxo.py` (FluxoBase, três desfechos: Erro / Verificar / Estado incerto),
   `planilha.py` (PerfilPlanilha, cópia de resultado), `diario.py` (histórico SQLite, chave `AUTOMACAO|AUTO`),
   `navegador.py` (NavegadorPortal: aba Multas fixa, aba temporária, grade lida pelo cabeçalho, política de
@@ -25,7 +25,7 @@ núcleo comum, widget flutuante, Pausar/Parar, histórico, tudo contra o portal 
   Em `preencher`, a espera do campo Empresa deve parar assim que o alerta de placa aparecer (hoje espera 3 s).
 
 ## Falta
-1. **Cadastro** (`automacoes/cadastro/fluxo.py`, `ficha.py`): sem eles `automacoes/__init__.py` quebra.
+1. ~~**Cadastro**~~ **PRONTO** (`automacoes/cadastro/fluxo.py`, `ficha.py`): sem eles `automacoes/__init__.py` quebra.
    - Ficha: cabeçalho na linha 2 (fallback 1); colunas Placa, Série/AIT, Código do Enquadramento,
      Código do Órgão Autuador, Data da Infração, Hora da Infração (aceitar Hora/Horário/Horario);
      opcionais para NIC: Série/AIT Originário (também AIT Originário/Originária) e Valor da Infração.
@@ -45,7 +45,7 @@ núcleo comum, widget flutuante, Pausar/Parar, histórico, tudo contra o portal 
    - Despesa (já escrita), cenários: 0101 lança; 0102 Já lançada; 0103 Verificar Cadastro; 0104 Falta Órgão
      Autuador (Verificar, fila segue); 0105 nota fiscal → Concluída; 0106 número atrasado → reconfere → Concluída;
      0107 cancelada + ativa → Concluída; 0108 três casas decimais → Dados insuficientes.
-2. **Testes** (`tests/`): ainda importam `faturamento.*`. Migrar para `gerenciador.*`; FluxoFaturamento com
+2. ~~**Testes**~~ **PRONTOS** (`tests/`): ainda importam `faturamento.*`. Migrar para `gerenciador.*`; FluxoFaturamento com
    `ItemFila(linha, auto, dados)`; testes novos de diario (chaves), perfil de planilha, fluxos de Despesa e
    Cadastro com executores falsos; e2e (marcador `e2e`) das três automações contra o portal; smoke da
    interface offscreen (pular se PySide6 indisponível).
@@ -55,7 +55,7 @@ núcleo comum, widget flutuante, Pausar/Parar, histórico, tudo contra o portal 
    progresso, Abrir resultados), fila numa QThread consumindo os eventos do `controlador`; widget flutuante
    sempre por cima (progresso, Auto/etapa, contagens, Pausar/Continuar, Parar); `estilo.py`.
    Marca: "Gerenciador Easy · Demo" / FrotaDemo.
-4. `requirements.txt` (PySide6), `.github/workflows/testes.yml` (apt: libegl1 libgl1 libxkbcommon0
+4. ~~Dependências e CI~~ **PRONTO**: `requirements.txt` (PySide6), `.github/workflows/testes.yml` (apt: libegl1 libgl1 libxkbcommon0
    libfontconfig1 libdbus-1-3; `QT_QPA_PLATFORM=offscreen`), `pytest.ini`.
 5. README reescrito para o app inteiro (comandos `python -m gerenciador ...`), capturas do portal e da
    interface (`scripts/capturar_telas.py`), apagar este arquivo, abrir o PR para `main`.
@@ -72,6 +72,23 @@ núcleo comum, widget flutuante, Pausar/Parar, histórico, tudo contra o portal 
   estado antes de repetir" (esperado: lança / Já lançada). Provável problema no executor/fluxo da Despesa ou no portal; investigar
   com `python -m gerenciador demo --automacao despesa --visivel`.
 - Cadastro ainda sem `ficha.py`: a janela mostra só Despesa e Faturamento até ele existir (o código já pega a ficha sozinho).
+
+## Automações e testes concluídos (sessão das automações)
+- `automacoes/cadastro/fluxo.py` e `ficha.py` escritos; `executor.py` revisado (recusa depois do Incluir → ERRO
+  "Sistema recusou | …", que o fluxo transforma em Verificar; grade sem a linha exata/placa → `CADASTRO_INDETERMINADO`;
+  espera da Empresa para assim que o alerta de placa aparece; Incluir espera a grade ou a recusa, não um tempo fixo).
+- `python -m gerenciador demo --automacao todas` roda as três com todos os Status esperados acima (Cadastro 11 linhas,
+  Despesa 8, Faturamento 17; `--incerto` para a fila no AUTO-0013 e a pendência bloqueia as outras automações).
+- Corrigido no núcleo: `navegador.ler_grade` passava as colunas da grade na posição de `erro` (era a causa do
+  "Falha de execução" na Despesa e no Faturamento que a sessão da interface viu); `diario` contava a primeira
+  tentativa como 0.
+- Testes: `conftest.py` (executor/destino falsos, portal numa porta livre), `test_nucleo.py` (histórico com chaves,
+  planilha/perfil, fluxo base, catálogo e fichas), `test_fluxo_{faturamento,despesa,cadastro}.py`, `test_regras.py`,
+  `test_ponta_a_ponta.py` (e2e das três, inclusive NIC, recusa concorrente no Incluir, Parar e páginas instáveis).
+  116 testes passando localmente (~1min30 com os e2e); `pytest -m "not e2e"` roda em menos de 1 s.
+- `requirements.txt` com PySide6, `pytest.ini` (`pythonpath = .`, marcador `e2e`), CI com as libs do Qt,
+  `QT_QPA_PLATFORM=offscreen` e os e2e num passo separado.
+- Falta só o item 5 (README, capturas, apagar este arquivo, PR).
 
 ## Regras
 - Commits em português, no imperativo. Push só nesta branch (`claude/gerenciador-completo`); nunca na `main`;

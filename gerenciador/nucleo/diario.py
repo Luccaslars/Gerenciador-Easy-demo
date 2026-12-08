@@ -80,10 +80,10 @@ class Diario:
         with self.conn:
             self.conn.execute(
                 "INSERT INTO registros (chave, automacao, auto, estado, resultado, atualizado_em, tentativas)"
-                " VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT(chave) DO UPDATE SET estado = excluded.estado,"
+                " VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(chave) DO UPDATE SET estado = excluded.estado,"
                 " resultado = excluded.resultado, atualizado_em = excluded.atualizado_em,"
                 " tentativas = registros.tentativas + (excluded.estado = 'EM_ANDAMENTO')",
-                (k, automacao, auto_puro, estado, resultado, _agora()))
+                (k, automacao, auto_puro, estado, resultado, _agora(), int(estado == "EM_ANDAMENTO")))
             self.conn.execute(
                 "INSERT INTO eventos (execucao, chave, estado, situacao, resultado, etapas, registrado_em)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)", (self.execucao, k, estado, situacao, resultado, etapas, _agora()))

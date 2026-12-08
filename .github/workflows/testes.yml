@@ -3,11 +3,20 @@ on: [push, pull_request]
 jobs:
   testes:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+      - name: Bibliotecas do sistema para o PySide6
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
       - run: pip install -r requirements.txt
       - run: python -m playwright install --with-deps chromium
-      - run: python -m pytest -v
+      - name: Núcleo, fluxos e interface (sem navegador)
+        run: python -m pytest -v -m "not e2e"
+      - name: Ponta a ponta das três automações contra o portal fictício
+        run: python -m pytest -v -m e2e

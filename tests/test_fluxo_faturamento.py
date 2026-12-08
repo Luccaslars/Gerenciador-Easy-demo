@@ -1,41 +1,27 @@
-"""Regras de controle do fluxo, com executor e destino falsos (sem navegador)."""
+"""Fluxo do Faturamento com executor e destino falsos (sem navegador)."""
 import pytest
 
-from faturamento.fluxo import ConfirmacaoResultado, FluxoFaturamento, ItemFila
-from faturamento.regras import classificar_faturamento
+from conftest import OK, PRONTO, DestinoFalso, ExecutorFalso
+from gerenciador.automacoes.faturamento.fluxo import FluxoFaturamento
+from gerenciador.automacoes.faturamento.regras import classificar_faturamento
+from gerenciador.nucleo.fluxo import ItemFila
 
-ITEM = ItemFila(2, "AUTO-1", "AAA1A11", "C100")
-OK = {"situacao": "PROCESSAR"}
-
-
-class Destino:
-    def __init__(self, confirma=True):
-        self.gravados, self.confirma = [], confirma
-
-    def conferir(self, item):
-        return True
-
-    def registrar(self, item, resultado, situacao, etapas):
-        self.gravados.append((item.auto, situacao, resultado))
-        return ConfirmacaoResultado(item.linha, self.confirma)
+DADOS = {"placa": "AAA1A11", "codigo": "C100", "email": "a@b.example"}
+ITEM = ItemFila(2, "AUTO-1", DADOS)
+ITEM2 = ItemFila(3, "AUTO-2", DADOS)
+Destino = DestinoFalso
 
 
-class Executor:
+class Executor(ExecutorFalso):
     """Responde cada etapa com o padrão de sucesso; `respostas` sobrescreve etapas específicas."""
     def __init__(self, pesquisa=None, **respostas):
-        self.chamadas, self.respostas = [], respostas
+        super().__init__(**respostas)
         self.pesquisa = pesquisa or {"situacao": "PROCESSAR", "filial": "CENTRO",
                                      "situacao_contrato": "COM_CONTRATO", "situacao_lct": "COM_LCT"}
 
-    def executar(self, etapa, p):
-        self.chamadas.append(etapa)
-        if etapa in self.respostas:
-            r = self.respostas[etapa]
-            if isinstance(r, Exception):
-                raise r
-            return r(p) if callable(r) else r
+    def padrao(self, etapa, p):
         padrao = {
-            "PREPARACAO": {"situacao": "PRONTO", "avisos_verificados": True},
+            **PRONTO,
             "PESQUISA": self.pesquisa,
             "CONTRATO": {**OK, "resultado": "SEM_ALTERACAO" if p.get("acao_lct") == "OK" else
                          "LCT_LANCADO" if p.get("acao_lct") == "LANCAR" else "LCT_CANCELADO"},
@@ -44,7 +30,6 @@ class Executor:
                            "caminho_pdf": "b.pdf"},
             "ANEXO": {**OK, "resultado": "ANEXO_OK", "boleto_encontrado": True},
             "EMAIL": {**OK, "resultado": "EMAIL_OK", "email_enviado": True},
-            "RECUPERAR_AMBIENTE": {"situacao": "PRONTO", "multas_ok": True},
         }
         if etapa == "CLASSIFICACAO":
             return classificar_faturamento(**p)
@@ -70,7 +55,7 @@ def test_padrao_sem_cliente_ou_sem_item_vira_faturamento_manual_sem_plano_b(erro
     ex = Executor(pesquisa={"situacao": "PROCESSAR", "filial": "CENTRO", "situacao_contrato": "COM_CONTRATO",
                             "situacao_lct": "SEM_LCT"},
                   FATURAMENTO={"situacao": "ERRO", "resultado_planilha": "Registro Inexistente", "erro": erro})
-    itens = (ITEM, ItemFila(3, "AUTO-2", "AAA1A11", "C100"))
+    itens = (ITEM, ITEM2)
     lote, dest = rodar(ex, itens=itens)
     situacao, resultado = dest.gravados[0][1:]
     assert situacao == "VERIFICAR" and resultado.startswith("Faturamento Manual |")
@@ -95,7 +80,7 @@ def test_contrato_nao_confirmado_vira_verificar_e_a_fila_segue():
                             "situacao_lct": "SEM_LCT"},
                   CONTRATO={"situacao": "ERRO", "resultado": "RETORNO_NAO_CONFIRMADO", "interromper_lote": True,
                             "resultado_planilha": "Lcto esperado: LANCADO"})
-    itens = (ITEM, ItemFila(3, "AUTO-2", "AAA1A11", "C100"))
+    itens = (ITEM, ITEM2)
     lote, dest = rodar(ex, itens=itens)
     assert dest.gravados[0][1] == "VERIFICAR" and dest.gravados[0][2].startswith("Contrato não confirmado")
     assert ex.chamadas.count("CONTRATO") == 2 and "FATURAMENTO" not in ex.chamadas
@@ -104,7 +89,7 @@ def test_contrato_nao_confirmado_vira_verificar_e_a_fila_segue():
 
 def test_conexao_perdida_na_pesquisa_recupera_e_segue():
     ex = Executor(pesquisa={"situacao": "CONEXAO_PERDIDA", "erro": "SESSAO_EXPIRADA"})
-    itens = (ITEM, ItemFila(3, "AUTO-2", "AAA1A11", "C100"))
+    itens = (ITEM, ITEM2)
     lote, dest = rodar(ex, itens=itens)
     assert dest.gravados[0][1:] == ("CONEXAO_PERDIDA", "Conexão Perdida | etapa PESQUISA")
     assert ex.chamadas.count("RECUPERAR_AMBIENTE") == 2 and not lote.interrompido
@@ -112,7 +97,7 @@ def test_conexao_perdida_na_pesquisa_recupera_e_segue():
 
 def test_falha_conhecida_depois_da_fatura_vira_verificar_nunca_erro_repetivel():
     ex = Executor(ANEXO={"situacao": "ERRO", "resultado_planilha": "Falha ao Anexar Boleto"})
-    itens = (ITEM, ItemFila(3, "AUTO-2", "AAA1A11", "C100"))
+    itens = (ITEM, ITEM2)
     lote, dest = rodar(ex, itens=itens)
     assert dest.gravados[0][1] == "VERIFICAR" and "fatura FT-1 incluída" in dest.gravados[0][2]
     assert not lote.interrompido and len(dest.gravados) == 2
@@ -121,8 +106,8 @@ def test_falha_conhecida_depois_da_fatura_vira_verificar_nunca_erro_repetivel():
 @pytest.mark.parametrize("situacao,esperado", [
     ("SEM_REGISTRO", ("NAO_ENCONTRADO", "Verificar Cadastro")),
     ("MULTIPLO", ("MAIS_DE_UM_RESULTADO", "Mais de um Resultado")),
-    ("JA_FATURADO", ("JA_FATURADO", "Já Faturado")),
-    ("JA_FATURADO_LOTE", ("JA_FATURADO", "Avulso Faturado em Lote")),
+    ("JA_FATURADO", ("JA_FEITO", "Já Faturado")),
+    ("JA_FATURADO_LOTE", ("JA_FEITO", "Avulso Faturado em Lote")),
     ("BOLETO_TITULO", ("ERRO", "Boleto Titulo")),
     ("MULTA_CANCELADA", ("MULTA_CANCELADA", "Multa Cancelada")),
 ])
@@ -136,7 +121,7 @@ def test_resultados_da_pesquisa_encerram_a_linha_sem_faturar(situacao, esperado)
 def test_erro_conhecido_grava_recupera_ambiente_e_segue_a_fila():
     ex = Executor(pesquisa={"situacao": "PROCESSAR", "filial": "NOVA", "situacao_contrato": "COM_CONTRATO",
                             "situacao_lct": "COM_LCT"})
-    itens = (ITEM, ItemFila(3, "AUTO-2", "AAA1A11", "C100"))
+    itens = (ITEM, ITEM2)
     lote, dest = rodar(ex, itens=itens)
     assert [g[1] for g in dest.gravados] == ["ERRO", "ERRO"]
     assert ex.chamadas.count("RECUPERAR_AMBIENTE") == 2 and not lote.interrompido
@@ -145,7 +130,7 @@ def test_erro_conhecido_grava_recupera_ambiente_e_segue_a_fila():
 def test_estado_incerto_para_a_fila_e_nao_repete_nada():
     ex = Executor(EMAIL={"situacao": "ERRO", "resultado": "ENVIO_EMAIL_INDETERMINADO",
                          "resultado_planilha": "Email Pendente de Confirmação"})
-    itens = (ITEM, ItemFila(3, "AUTO-2", "AAA1A11", "C100"))
+    itens = (ITEM, ITEM2)
     lote, dest = rodar(ex, itens=itens)
     assert lote.interrompido and lote.motivo == "ESTADO_INDETERMINADO"
     assert dest.gravados[0][1] == "VERIFICAR" and dest.gravados[0][2].startswith("Estado incerto | etapa EMAIL")
@@ -184,4 +169,4 @@ def test_recuperacao_nao_confirmada_para_a_fila():
 
 def test_autos_repetidos_na_fila_sao_recusados():
     with pytest.raises(ValueError):
-        rodar(Executor(), itens=(ITEM, ItemFila(3, "AUTO-1", "AAA1A11", "C100")))
+        rodar(Executor(), itens=(ITEM, ItemFila(3, "AUTO-1", DADOS)))
