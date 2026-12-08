@@ -1,6 +1,6 @@
 import pytest
 
-from faturamento.regras import classificar_faturamento as cf
+from gerenciador.automacoes.faturamento.regras import classificar_faturamento as cf
 
 
 @pytest.mark.parametrize("filial,contrato,lct,tipo,acao", [

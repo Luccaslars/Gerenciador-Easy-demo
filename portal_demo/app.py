@@ -1,11 +1,18 @@
 """Portal fictício "FrotaDemo" — imita o sistema web onde as multas são faturadas.
 
-Reproduz, de forma simplificada, as telas e os obstáculos que a automação real
-enfrenta: grade de multas com indicadores de contrato e Lcto, Detalhes abrindo em
-outra guia, lançamento/cancelamento do Lcto no contrato, faturamento PADRÃO
-(por código de cliente) e AVULSO (taxa ou desconto), prévia e finalização do
-boleto, e-mail com anexo, popups, páginas que às vezes falham ao carregar, cadastros
-cancelados que repetem o Auto na grade e sessão que expira no meio do lote.
+Reproduz, de forma simplificada, as telas e os obstáculos que as automações reais
+enfrentam:
+
+- grade de multas com contrato, Lcto, despesa e status (cadastros cancelados repetem o
+  Auto na grade), Detalhes abrindo em outra guia;
+- Faturamento: Lcto no contrato, faturamento PADRÃO (por código de cliente) e AVULSO
+  (taxa ou desconto), prévia e finalização do boleto, e-mail com anexo;
+- Cadastro de Multas: inclusão com órgão autuador em lista, placa que preenche a empresa
+  sozinha (ou avisa que não existe), anexo da notificação, "Confirma Inclusão?" e NIC
+  gerada a partir da multa originária;
+- Despesa: formulário na multa, avisos de órgão ausente e de nota fiscal obrigatória,
+  "Confirma Alteração?" e número da despesa que às vezes demora a aparecer;
+- comunicados em tela, páginas que falham ao carregar e sessão que expira no meio do lote.
 
 Execute com:  python -m portal_demo
 """
@@ -14,12 +21,13 @@ from __future__ import annotations
 import os
 import random
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from functools import wraps
 
 from flask import Flask, abort, redirect, render_template, request, session, url_for
 
-from .dados import BANCOS, CLIENTES, FILIAIS_EMISSAO, FILIAIS_FINANCEIRAS, ITENS_AVULSO, estado_inicial
+from .dados import (BANCOS, CLIENTES, EMPRESAS_DESPESA, ENQUADRAMENTOS, FILIAIS_EMISSAO, FILIAIS_FINANCEIRAS,
+                    FORNECEDORES, FROTA, ITENS_AVULSO, ORGAOS, estado_inicial)
 
 USUARIO = os.getenv("PORTAL_USUARIO", "demo")
 SENHA = os.getenv("PORTAL_SENHA", "demo123")
@@ -115,12 +123,119 @@ def criar_app(instabilidade: float | None = None, chance_popup: float | None = N
                 m["expira_sessao"] = False  # só na primeira vez
             session.clear()
             return redirect(url_for("login", proximo=request.full_path, expirou=1))
-        return render_template("multas.html", termo=termo, linhas=linhas, popup=popup())
+        return render_template("multas.html", termo=termo, linhas=linhas, popup=popup(), agora=time.time())
 
     @app.get("/multas/<int:mid>")
     @exige_login
     def detalhes(mid: int):
         return render_template("detalhes.html", m=multa(mid), popup=popup())
+
+    # ---------------------------------------------------------------- cadastro de multas
+    @app.get("/api/placa/<placa>")
+    @exige_login
+    def api_placa(placa: str):
+        empresa = FROTA.get(placa.strip().upper())
+        return ({"empresa": empresa}, 200) if empresa else ({}, 404)
+
+    @app.get("/api/enquadramento/<codigo>")
+    @exige_login
+    def api_enquadramento(codigo: str):
+        desc = ENQUADRAMENTOS.get(codigo.strip())
+        return ({"descricao": desc}, 200) if desc else ({}, 404)
+
+    def ativas(auto: str) -> list[dict]:
+        return [m for m in db()["multas"] if m["auto"] == auto and not m["cancelada"]]
+
+    def nova_multa(dados: dict, origem: dict | None) -> dict:
+        m = {"id": max(x["id"] for x in db()["multas"]) + 1, "auto": dados["auto"], "placa": dados["placa"],
+             "filial": origem["filial"] if origem else "CENTRO", "contrato": "", "lct": False,
+             "receita": "Multa de trânsito", "motorista": "", "faturado": False,
+             "valor": float(dados.get("valor") or 130.16), "email": "", "orgao": dados["orgao"],
+             "enquadramento": dados["enquadramento"], "data": dados["data"], "hora": dados["hora"],
+             "cancelada": False, "expira_sessao": False, "email_sem_confirmacao": False, "anexo": None,
+             "email_enviado": False, "despesa": None, "despesa_atrasada": False, "exige_nota_fiscal": False,
+             "nota_fiscal": "", "nic": origem is not None, "origem": origem["id"] if origem else None,
+             "nic_gerada": False, "notificacao": dados.get("notificacao"), "despesa_visivel_em": 0.0}
+        db()["multas"].append(m)
+        return m
+
+    def ler_notificacao() -> str | None:
+        arquivo = request.files.get("notificacao")
+        if arquivo and arquivo.filename and arquivo.filename.lower().endswith(".pdf") and arquivo.read().startswith(b"%PDF"):
+            return arquivo.filename
+        return None
+
+    @app.route("/multas/nova", methods=["GET", "POST"])
+    @exige_login
+    def incluir_multa():
+        erros: list[str] = []
+        if request.method == "POST":
+            f = {k: (request.form.get(k) or "").strip() for k in ("data", "hora", "orgao", "auto", "enquadramento", "placa")}
+            f["auto"], f["placa"] = f["auto"].upper(), f["placa"].upper()
+            if not all(f.values()):
+                erros.append("Preencha todos os campos obrigatórios.")
+            elif f["orgao"] not in ORGAOS:
+                erros.append("Órgão autuador inválido.")
+            elif f["enquadramento"] not in ENQUADRAMENTOS or f["enquadramento"] == "50020":
+                erros.append("Enquadramento inválido.")
+            elif f["placa"] not in FROTA:
+                erros.append("Placa não pertence à frota.")
+            elif ativas(f["auto"]):
+                erros.append("Auto já cadastrado.")
+            if not erros:
+                nova_multa({**f, "notificacao": ler_notificacao()}, None)
+                return redirect(url_for("grade_multas", auto=f["auto"]))
+        return render_template("nova_multa.html", nic=False, origem=None, orgaos=ORGAOS, erros=erros, popup=popup())
+
+    @app.route("/multas/<int:mid>/nic", methods=["GET", "POST"])
+    @exige_login
+    def gerar_nic(mid: int):
+        origem = multa(mid)
+        erros: list[str] = []
+        if origem["nic_gerada"] or origem["nic"] or origem["cancelada"]:
+            abort(409)
+        if request.method == "POST":
+            f = {k: (request.form.get(k) or "").strip() for k in ("orgao", "auto", "enquadramento", "valor")}
+            f["auto"] = f["auto"].upper()
+            if request.form.get("multa_origem") != str(mid):
+                erros.append("Multa de origem divergente.")
+            elif not all(f.values()) or f["enquadramento"] != "50020":
+                erros.append("Preencha Auto, Órgão, Enquadramento 50020 e Valor.")
+            elif f["auto"] == origem["auto"] or ativas(f["auto"]):
+                erros.append("Auto da NIC inválido ou já cadastrado.")
+            if not erros:
+                nova_multa({**f, "placa": origem["placa"], "data": origem["data"], "hora": origem["hora"],
+                            "valor": f["valor"].replace(",", "."), "notificacao": ler_notificacao()}, origem)
+                origem["nic_gerada"] = True
+                return redirect(url_for("grade_multas", auto=f["auto"]))
+        return render_template("nova_multa.html", nic=True, origem=origem, orgaos=ORGAOS, erros=erros, popup=popup())
+
+    # ---------------------------------------------------------------- despesa
+    @app.route("/multas/<int:mid>/despesa", methods=["GET", "POST"])
+    @exige_login
+    def despesa(mid: int):
+        m = multa(mid)
+        erros: list[str] = []
+        if request.method == "POST":
+            f = request.form
+            if m["despesa"]:
+                erros.append("Despesa já lançada.")
+            elif f.get("tem_despesa") != "S" or not all(f.get(k) for k in ("empresa", "fornecedor", "vencimento", "liquido")):
+                erros.append("Preencha a despesa.")
+            elif not m["orgao"]:
+                erros.append("Órgão autuador ausente.")
+            elif m["exige_nota_fiscal"] and not f.get("nota_fiscal"):
+                erros.append("Nota fiscal obrigatória.")
+            if not erros:
+                numero = db()["proxima_despesa"]
+                db()["proxima_despesa"] += 1
+                m["despesa"], m["nota_fiscal"] = numero, f.get("nota_fiscal", "")
+                m["despesa_visivel_em"] = time.time() + (1.0 if m["despesa_atrasada"] else 0)
+                db()["despesas"].append({"auto": m["auto"], "numero": numero, "fornecedor": f["fornecedor"],
+                                         "vencimento": f["vencimento"], "liquido": f["liquido"]})
+                return redirect(url_for("grade_multas", auto=m["auto"]))
+        return render_template("despesa.html", m=m, erros=erros, empresas=EMPRESAS_DESPESA, fornecedores=FORNECEDORES,
+                               popup=popup())
 
     # ---------------------------------------------------------------- contrato / Lcto
     @app.get("/contratos/<numero>")
