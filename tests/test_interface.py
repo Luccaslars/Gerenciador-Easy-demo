@@ -29,7 +29,7 @@ def qapp():
 
 
 def test_janela_tem_uma_pagina_por_automacao(janela):
-    assert janela.paginas and janela.windowTitle() == "Gerenciador Easy · Demo"
+    assert janela.paginas and janela.windowTitle() == "Painel de Automações · Demo"
     assert janela.pilha.count() == len(janela.paginas) + 1
 
 

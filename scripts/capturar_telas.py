@@ -39,10 +39,11 @@ print("Imagens salvas em", DESTINO)
 
 
 def capturar_interface() -> None:
-    """Janela principal (página de uma automação), Visão Geral e widget flutuante, com dados fictícios."""
+    """Páginas das automações, Visão Geral e widget flutuante (compacto e expandido), com dados fictícios."""
     import os
     import tempfile
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    os.environ.setdefault("QT_SCALE_FACTOR", "1.5")
     from PySide6.QtWidgets import QApplication
 
     from gerenciador.cli import subir_portal
@@ -54,7 +55,7 @@ def capturar_interface() -> None:
     cfg = Config(pasta_saida=tmp / "saida")
     cfg.url_portal = subir_portal(5098, 0.0, 1)
     j = criar_janela(cfg)
-    j.resize(1180, 720)
+    j.resize(1280, 960)
     j.show()
 
     def esperar(cond, limite=180):
@@ -62,25 +63,38 @@ def capturar_interface() -> None:
         while not cond() and time.time() - t0 < limite:
             app.processEvents(); time.sleep(0.02)
 
-    def rodar(chave):
+    def pagina(chave):
         p = next(x for x in j.paginas if x.ficha.chave.lower() == chave)
         p.pasta_exemplos = tmp / "dados"
-        p.usar_exemplo(); p.iniciar()
+        p.usar_exemplo()
         return p
 
-    desp = rodar("despesa")                     # fila pausada no meio: widget flutuante com andamento
-    esperar(lambda: desp.feitas >= 3)
-    desp.pausar(); esperar(lambda: j.flutuante.botao_pausa.text() == "Continuar", 5)
-    j.flutuante.move(60, 60); j.flutuante.show(); app.processEvents()
-    j.flutuante.grab().save(str(DESTINO / "07-widget-flutuante.png"))
-    desp.continuar(); esperar(lambda: desp.trabalhador is None)
+    def foto(nome):
+        app.processEvents()
+        j.grab().save(str(DESTINO / nome))
 
-    cad = rodar("cadastro")                     # fila completa: página com todos os desfechos
+    desp = pagina("despesa")
+    j.ir_para(j.paginas.index(desp) + 1)
+    foto("05-pagina-despesa-pronta.png")
+    desp.iniciar()
+    esperar(lambda: desp.feitas >= 3)                      # fila em andamento: widget flutuante
+    j.flutuante.move(60, 60)
+    j.flutuante.expandir(False); app.processEvents()
+    j.flutuante.grab().save(str(DESTINO / "07-widget-compacto.png"))
+    j.flutuante.expandir(True); app.processEvents()
+    j.flutuante.grab().save(str(DESTINO / "08-widget-expandido.png"))
+    j.flutuante.expandir(False)
+    esperar(lambda: desp.trabalhador is None)
+    foto("06-pagina-despesa-resultado.png")
+
+    cad = pagina("cadastro")
+    j.ir_para(j.paginas.index(cad) + 1)
+    cad.iniciar()
     esperar(lambda: cad.trabalhador is None)
-    j.ir_para(j.paginas.index(cad) + 1); app.processEvents()
-    j.grab().save(str(DESTINO / "05-interface-cadastro.png"))
-    j.ir_para(0); app.processEvents()
-    j.grab().save(str(DESTINO / "06-visao-geral.png"))
+    foto("09-pagina-cadastro-resultado.png")
+    j.ir_para(0)
+    foto("10-visao-geral.png")
+    j.flutuante.close()
     j.close()
 
 
