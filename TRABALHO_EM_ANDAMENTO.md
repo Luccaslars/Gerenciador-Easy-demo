@@ -49,7 +49,7 @@ núcleo comum, widget flutuante, Pausar/Parar, histórico, tudo contra o portal 
    `ItemFila(linha, auto, dados)`; testes novos de diario (chaves), perfil de planilha, fluxos de Despesa e
    Cadastro com executores falsos; e2e (marcador `e2e`) das três automações contra o portal; smoke da
    interface offscreen (pular se PySide6 indisponível).
-3. **Interface** (`gerenciador/interface/`, hoje só `__init__.py`): `app.py` com `abrir(pasta_saida, porta)`
+3. ~~**Interface**~~ **PRONTA (ver 'Interface concluída' abaixo)** (`gerenciador/interface/`): `app.py` com `abrir(pasta_saida, porta)`
    que sobe o portal (ver `cli.subir_portal`) e abre a janela: barra lateral escura, Visão Geral, uma página
    por automação (planilha, aba, parâmetros da ficha, tabela com caixas de seleção, Iniciar/Pausar/Parar,
    progresso, Abrir resultados), fila numa QThread consumindo os eventos do `controlador`; widget flutuante
@@ -59,6 +59,19 @@ núcleo comum, widget flutuante, Pausar/Parar, histórico, tudo contra o portal 
    libfontconfig1 libdbus-1-3; `QT_QPA_PLATFORM=offscreen`), `pytest.ini`.
 5. README reescrito para o app inteiro (comandos `python -m gerenciador ...`), capturas do portal e da
    interface (`scripts/capturar_telas.py`), apagar este arquivo, abrir o PR para `main`.
+
+## Interface concluída (sessão da interface)
+- `gerenciador/interface/`: `app.py` (`abrir`, `criar_janela`, `fichas_disponiveis`: tolera ficha ausente no catálogo),
+  `janela.py` (barra lateral, Visão Geral com histórico, uma página por ficha), `pagina.py` (planilha, aba, parâmetros,
+  tabela com caixas, Iniciar/Pausar/Parar, progresso, Abrir resultados), `trabalhador.py` (QThread sobre `controlador.executar`),
+  `flutuante.py` (sempre por cima, arrastável), `estilo.py`, `util.py`. Teste: `tests/test_interface.py` (offscreen, pula sem PySide6).
+- Verificado offscreen com captura e com uma fila real da Despesa (portal local): Pausar/Continuar e fim de fila ok.
+- Falta para outras sessões: `PySide6` em `requirements.txt` e no CI (item 4); `scripts/capturar_telas.py` pode usar
+  `criar_janela(Config(...))` + `janela.grab().save(...)`.
+- **Achado fora da minha pasta:** na fila real da Despesa, AUTO-0101 e AUTO-0102 terminaram "Erro | Falha de execução | Conferir
+  estado antes de repetir" (esperado: lança / Já lançada). Provável problema no executor/fluxo da Despesa ou no portal; investigar
+  com `python -m gerenciador demo --automacao despesa --visivel`.
+- Cadastro ainda sem `ficha.py`: a janela mostra só Despesa e Faturamento até ele existir (o código já pega a ficha sozinho).
 
 ## Regras
 - Commits em português, no imperativo. Push só nesta branch (`claude/gerenciador-completo`); nunca na `main`;
