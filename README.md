@@ -2,6 +2,8 @@
 
 [![testes](https://github.com/Luccaslars/Gerenciador-Easy-demo/actions/workflows/testes.yml/badge.svg)](https://github.com/Luccaslars/Gerenciador-Easy-demo/actions)
 
+> **Em resumo:** eu era auxiliar administrativo e fazia à mão o processo de multas de uma locadora de veículos. Construí sozinho este app em Python + Playwright, com três automações (faturamento, cadastro de multas e lançamento de despesas) que hoje rodam **em produção** e cuidam de **~12 mil processos por mês**, o equivalente a **~1.200 horas de trabalho manual por mês** (estimativa de ~6 min por item feito à mão).
+
 Versão pública e reduzida do **Gerenciador Easy**, o app desktop que fiz para o setor de multas
 da locadora de veículos onde trabalho. Ele reúne **três automações** que rodam **em produção**
 sobre um núcleo comum: **Faturamento**, **Cadastro de Multas** (inclusive a NIC, cadastrada a
@@ -35,6 +37,7 @@ Widget flutuante, sempre por cima, compacto e expandido (com a fila em andamento
 |---|---|
 | Volume nas três automações | **~12 mil processos/mês** (cadastro, despesa e faturamento) |
 | Volume de faturamento | **~3.200 faturas/mês** |
+| Tempo poupado | **~1.200 horas/mês** (estimativa de ~6 min por item feito à mão) |
 | Antes | Processo 100% manual, item a item |
 | Evolução | Power Automate Desktop → híbrido PAD + Python → **Python + Playwright** → app com três automações |
 | Como roda hoje | App Windows (PySide6): escolhe a automação e a planilha, mostra a fila, executa com um widget flutuante (Pausar/Parar entre registros, atalho global) e usa o Google Chrome já instalado, com perfil dedicado |
