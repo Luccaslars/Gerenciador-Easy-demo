@@ -4,6 +4,8 @@
 
 > **Em resumo:** eu era auxiliar administrativo e fazia à mão o processo de multas de uma locadora de veículos. Construí sozinho este app em Python + Playwright, com três automações (faturamento, cadastro de multas e lançamento de despesas) que hoje rodam **em produção** e cuidam de **~12 mil processos por mês**, o equivalente a **~1.200 horas de trabalho manual por mês** (estimativa de ~6 min por item feito à mão).
 
+![Faturamento rodando sozinho no portal fictício](docs/img/demo-faturamento.gif)
+
 Versão pública e reduzida do **Gerenciador Easy**, o app desktop que fiz para o setor de multas
 da locadora de veículos onde trabalho. Ele reúne **três automações** que rodam **em produção**
 sobre um núcleo comum: **Faturamento**, **Cadastro de Multas** (inclusive a NIC, cadastrada a
@@ -132,6 +134,8 @@ Manual** (nada é faturado, nada é desfeito), em vez de virar AVULSO por conta 
 
 ### Cadastro de Multas (11 linhas, com PDFs fictícios)
 
+![Cadastro de multa rodando sozinho no portal fictício](docs/img/demo-cadastro.gif)
+
 Cadastra a multa (ou a **NIC**, a partir da multa originária), anexa a notificação em PDF e
 confere na grade. Valida antes de tocar o portal: enquadramento de 4 dígitos e PDF duplicado.
 O PDF é achado pelo Auto com borda de palavra (AUTO-0201 não casa com AUTO-02010).
@@ -153,6 +157,8 @@ Se o portal recusa o cadastro *depois* do ponto sem volta, o resultado é Verifi
 passou); se a grade não mostra a linha esperada depois de incluir, o estado é incerto e a fila para.
 
 ### Lançamento de Despesa (8 linhas)
+
+![Lançamento de despesa rodando sozinho no portal fictício](docs/img/demo-despesa.gif)
 
 Lança a despesa da multa paga e anota na planilha o número gerado pelo sistema.
 
