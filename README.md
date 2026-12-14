@@ -2,7 +2,7 @@
 
 [![testes](https://github.com/Luccaslars/Gerenciador-Easy-demo/actions/workflows/testes.yml/badge.svg)](https://github.com/Luccaslars/Gerenciador-Easy-demo/actions)
 
-> **Em resumo:** eu era auxiliar administrativo e fazia à mão o processo de multas de uma locadora de veículos. Construí sozinho este app em Python + Playwright, com três automações (faturamento, cadastro de multas e lançamento de despesas) que hoje rodam **em produção** e cuidam de **~12 mil processos por mês**. Pela medição do setor, o trabalho que levava **~498 horas por mês** à mão passou a levar **~102 horas**: **~80% menos tempo**, ou cerca de **4.750 horas por ano**. Desde agosto de 2026 foram **mais de 26 mil operações** processadas e **~1.180 horas** economizadas.
+> **Em resumo:** eu era auxiliar administrativo e fazia à mão o processo de multas de uma locadora de veículos. Construí sozinho este app em Python + Playwright, com três automações (faturamento, cadastro de multas e lançamento de despesas) que hoje rodam **em produção** e cuidam de **~10 mil processos por mês**. Pela medição do setor, o trabalho que levava **~498 horas por mês** à mão passou a levar **~102 horas**: **~80% menos tempo**, ou cerca de **4.750 horas por ano**. Desde agosto de 2026 foram **mais de 26 mil operações** processadas e **~1.180 horas** economizadas.
 
 ![Faturamento rodando sozinho no portal fictício](docs/img/demo-faturamento.gif)
 
@@ -37,7 +37,7 @@ Widget flutuante, sempre por cima, compacto e expandido (com a fila em andamento
 
 | | |
 |---|---|
-| Volume nas três automações | **~12 mil processos/mês** (cadastro, despesa e faturamento) |
+| Volume nas três automações | **~10 mil processos/mês** em média (cadastro, despesa e faturamento) |
 | Volume de faturamento | **~3.200 faturas/mês** |
 | Tempo de trabalho | **~498 h/mês à mão → ~102 h/mês com a automação** (−80%, ≈ 4.750 h/ano a menos) |
 | Resultado até agora | **+26 mil operações** desde agosto de 2026, **≈ 1.180 h** economizadas |
