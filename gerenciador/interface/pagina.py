@@ -171,11 +171,11 @@ class PaginaAutomacao(QWidget):
         campos = QHBoxLayout()
         campos.setSpacing(14)
         campos.addWidget(self._cartao_campo("documento", "Planilha", self.nome_planilha, self.b_exemplo,
-                                            self.b_trocar), 3)
+                                            self.b_trocar), 4)  # o nome da planilha não fica cortado
         self.aba = QComboBox()
         self.aba.setMinimumWidth(130)
         self.aba.currentIndexChanged.connect(lambda _: self.carregar(trocou_aba=True))
-        campos.addWidget(self._cartao_campo("aba", "Aba", self.aba), 2)
+        campos.addWidget(self._cartao_campo("aba", "Aba", self.aba), 1)
         for p in f.parametros:
             if p.tipo == "lista":
                 w: QWidget = QComboBox()
@@ -393,7 +393,7 @@ class PaginaAutomacao(QWidget):
             grupo = S.categoria(self._status(i), self.ficha.ja_feito)
             if grupo in ("erros", "conferir"):
                 saida.append(("Erro" if grupo == "erros" else S.ROTULO_A_CONFERIR,
-                              "erro" if grupo == "erros" else "atencao",
+                              "erro",  # A conferir em vermelho, como na tabela
                               self.tabela.item(i, col_auto).text(), self.tabela.item(i, self.col_resultado).text()))
         return saida
 
@@ -885,6 +885,5 @@ class PaginaAutomacao(QWidget):
                 texto += " Confira no portal antes de continuar."
             texto += f" {self.resumo_fim(self.contagem)} em {r.duracao_s:.0f} s."
             self._mensagem = (texto, self.fim[1])
-            self.nome_planilha.setText(f"{Path(self.caminho.text()).name} — resultado da última execução")
         self._mudou()
         self.evento.emit(self, e)

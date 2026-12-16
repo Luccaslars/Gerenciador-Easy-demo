@@ -71,6 +71,7 @@ class Flutuante(QWidget):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                          | Qt.WindowType.WindowStaysOnTopHint)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)  # sem fundo preto nos cantos arredondados
         self.setWindowIcon(icones.icone_app())
         self._arrasto: QPoint | None = None
         self._pausado = False
