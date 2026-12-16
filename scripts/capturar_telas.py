@@ -42,8 +42,7 @@ def capturar_interface() -> None:
     """Páginas das automações, Visão Geral e widget flutuante (compacto e expandido), com dados fictícios."""
     import os
     import tempfile
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    os.environ.setdefault("QT_SCALE_FACTOR", "1.5")
+    os.environ.setdefault("QT_SCALE_FACTOR", "1.5")   # em máquina sem tela, defina QT_QPA_PLATFORM=offscreen (fontes ruins)
     from PySide6.QtWidgets import QApplication
 
     from gerenciador.cli import subir_portal
@@ -86,6 +85,8 @@ def capturar_interface() -> None:
     j.flutuante.expandir(False)
     esperar(lambda: desp.trabalhador is None)
     foto("06-pagina-despesa-resultado.png")
+    app.processEvents()
+    j.flutuante.grab().save(str(DESTINO / "11-widget-fila-concluida.png"))
 
     cad = pagina("cadastro")
     j.ir_para(j.paginas.index(cad) + 1)
@@ -94,6 +95,8 @@ def capturar_interface() -> None:
     foto("09-pagina-cadastro-resultado.png")
     j.ir_para(0)
     foto("10-visao-geral.png")
+    j.ir_para(j.pilha.count() - 1)                        # Configurações e ajuda (F1)
+    foto("12-configuracoes-e-ajuda.png")
     j.flutuante.close()
     j.close()
 

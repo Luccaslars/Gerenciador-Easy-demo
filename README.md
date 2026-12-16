@@ -12,7 +12,7 @@ sobre um núcleo comum: **Faturamento**, **Cadastro de Multas** (inclusive a NIC
 partir da multa originária) e **Lançamento de Despesa**. Cada uma lê uma planilha, trabalha linha
 a linha num sistema web, decide o que fazer, grava o resultado e **para quando não há certeza**.
 
-Esta demo acompanha a **versão 0.5.0** do Gerenciador Easy (dezembro de 2026).
+Esta demo acompanha a **versão 0.5.0** do Gerenciador Easy, com a **interface nova de dezembro de 2026**.
 
 > **Sobre esta versão:** o sistema web, as filiais, os bancos, os clientes e as placas são
 > **fictícios**. O portal "FrotaDemo" incluído aqui reproduz as telas e os obstáculos do sistema
@@ -22,16 +22,21 @@ Esta demo acompanha a **versão 0.5.0** do Gerenciador Easy (dezembro de 2026).
 > marca, URL, filial, banco ou dado real. A sequência de etapas, as regras de classificação e as
 > barreiras de segurança seguem o desenho da versão em produção**, em escala reduzida.
 
-| Página de uma automação (Cadastro, depois da fila) | Visão Geral e histórico |
+| Visão Geral | Página de uma automação (Despesa, fila pronta) |
 |---|---|
-| ![Página do Cadastro](docs/img/09-pagina-cadastro-resultado.png) | ![Visão Geral](docs/img/10-visao-geral.png) |
-| ![Página da Despesa pronta para iniciar](docs/img/05-pagina-despesa-pronta.png) | ![Página da Despesa com o resultado](docs/img/06-pagina-despesa-resultado.png) |
+| ![Visão Geral](docs/img/10-visao-geral.png) | ![Página da Despesa pronta para iniciar](docs/img/05-pagina-despesa-pronta.png) |
+| **Despesa, depois da fila** | **Cadastro, depois da fila** |
+| ![Página da Despesa com o resultado](docs/img/06-pagina-despesa-resultado.png) | ![Página do Cadastro](docs/img/09-pagina-cadastro-resultado.png) |
 
-Widget flutuante, sempre por cima, compacto e expandido (com a fila em andamento):
+Configurações e ajuda (versão, pastas, atalhos e segurança):
 
-| | |
-|---|---|
-| ![Widget compacto](docs/img/07-widget-compacto.png) | ![Widget expandido](docs/img/08-widget-expandido.png) |
+![Configurações e ajuda](docs/img/12-configuracoes-e-ajuda.png)
+
+Widget flutuante, sempre por cima: compacto e expandido (com a fila em andamento) e no fim da fila:
+
+| | | |
+|---|---|---|
+| ![Widget compacto](docs/img/07-widget-compacto.png) | ![Widget expandido](docs/img/08-widget-expandido.png) | ![Widget com a fila concluída](docs/img/11-widget-fila-concluida.png) |
 
 ## Na vida real
 
@@ -81,13 +86,24 @@ Status, Resultado e Detalhe, o log estruturado (JSON Lines) e o diário SQLite.
 
 ## A interface
 
-- **Barra lateral** com a Visão Geral e uma página por automação.
-- **Visão Geral:** cartões das automações e o histórico recente.
-- **Página da automação:** planilha, aba, parâmetros da ficha (por exemplo a pasta das
-  notificações do Cadastro), tabela com caixas de seleção por linha, **Iniciar / Pausar / Parar**,
-  barra de progresso e **Abrir resultados**. Linhas pintadas por desfecho.
-- **Widget flutuante**, sempre por cima e arrastável, compacto ou expandido: progresso, Auto e etapa
-  atuais, contagens, Pausar/Continuar, Parar e Abrir app, sem precisar abrir a janela.
+- **Barra lateral** escura com a Visão Geral e uma página por automação, cada uma com ícone e um ponto
+  de situação (azul em andamento, vermelho com pendência). Na base ficam **Configurações** e a versão.
+- **Visão Geral:** um cartão por automação (situação, concluídas, erros e restantes, barra de
+  progresso e **Abrir**), a lista **Precisa de atenção** (linhas com erro ou a conferir, com **Ver**) e
+  as **Execuções recentes** (com atalho para a planilha de resultados).
+- **Página da automação:** selo de situação no alto; planilha, aba e parâmetros da ficha (por exemplo
+  a pasta das notificações do Cadastro); contagens e progresso; filtros por situação, cada um com a
+  sua contagem; **busca** por Auto ou placa; tabela com caixas de seleção por linha, identificadores
+  inteiros e a linha em andamento destacada; e, no rodapé, o que fazer em cada momento
+  (**Iniciar**, **Pausar / Parar**, **Abrir resultados**, **Salvar resultado como**). "Manual" e
+  "A conferir" aparecem só na tela; a cópia da planilha guarda o resultado de cada linha.
+- **Configurações e ajuda:** versão, pastas de resultados e do histórico (com o selo de integridade),
+  fornecedores da Despesa (só a lista da demo), atalhos e as regras de segurança em resumo.
+- **Widget flutuante**, sempre por cima e arrastável, compacto ou expandido: progresso, estado colorido,
+  "Auto · etapa" atuais, contagens, Pausar/Continuar, Parar e Abrir app, sem precisar abrir a janela.
+  No fim da fila ficam só "N concluídas · M erros" e o ✕.
+- **Atalhos:** `Ctrl+O` escolhe a planilha, `Ctrl+F` busca na tabela, `F1` abre Configurações e ajuda
+  e `Ctrl+Alt+P` pausa ou continua a fila (vale em qualquer janela do app, inclusive com o widget em foco).
 - **Pausar e Parar agem entre dois registros.** Uma operação no sistema nunca fica pela metade
   por causa de um clique: o registro em andamento termina, e só então a fila pausa ou encerra. As
   linhas não executadas continuam **Pendente**.

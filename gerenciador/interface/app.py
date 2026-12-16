@@ -30,9 +30,11 @@ def criar_janela(cfg: Config, fichas: list[Ficha] | None = None):
     from PySide6.QtWidgets import QApplication
 
     from .estilo import FOLHA
+    from .icones import icone_app
     from .janela import JanelaPrincipal
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setStyleSheet(FOLHA)
+    app.setWindowIcon(icone_app())
     return JanelaPrincipal(fichas if fichas is not None else fichas_disponiveis(), cfg)
 
 

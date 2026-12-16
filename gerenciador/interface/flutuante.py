@@ -1,4 +1,10 @@
-"""Widget flutuante: sempre por cima, compacto ou expandido; pausa/para sem abrir a janela."""
+"""Widget flutuante: sempre por cima, compacto ou expandido; pausa e para sem abrir a janela.
+
+Topo: ícone do aplicativo, nome da automação, andamento, selo "Demo" e os botões. Rodapé em duas partes: à esquerda
+o estado com a cor da situação ("● Executando", "● Pausado", "● Fila concluída"...), à direita "Auto · etapa"
+(encurtado com reticências sem cortar o estado). No fim da fila ficam só o ✕ e "N concluídas · M erros".
+Pausar e Parar só pedem: o controlador atende entre um registro e outro.
+"""
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QRectF, Qt, Signal
@@ -6,26 +12,32 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout,
                                QWidget)
 
-from . import estilo
+from . import icones, paleta
+from .componentes import RotuloEncurtado, Selo
+
+EXECUTANDO = "Executando"
+PAUSANDO = "Pausando após o registro atual…"
+PAUSADO = "Pausado"
+PARANDO = "Parando após o registro atual…"
 
 
 class BotaoIcone(QPushButton):
-    """Botão sem texto que desenha o próprio ícone (pausa, parar, setas e fechar)."""
+    """Botão sem texto que desenha o próprio ícone (pausa, continuar, parar, setas e fechar)."""
 
-    def __init__(self, forma: str) -> None:
+    def __init__(self, forma: str, cor: str = paleta.TEXTO) -> None:
         super().__init__()
-        self.forma = forma
+        self.forma, self.cor = forma, cor
         self.setFixedSize(30, 30)
         self.setFlat(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet("QPushButton{background:transparent;border:none;}"
-                           "QPushButton:hover{background:#eef1f4;border-radius:8px;}")
+                           f"QPushButton:hover{{background:{paleta.SEPARADOR};border-radius:8px;}}")
 
     def paintEvent(self, ev) -> None:  # noqa: N802
         super().paintEvent(ev)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        cor = QColor("#4b5563" if self.isEnabled() else "#b6bec9")
+        cor = QColor(self.cor if self.isEnabled() else paleta.TEXTO_DESATIVADO)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(cor)
         w, h = self.width(), self.height()
@@ -38,8 +50,7 @@ class BotaoIcone(QPushButton):
         elif self.forma == "parar":
             p.drawRoundedRect(QRectF(w / 2 - 6, h / 2 - 6, 12, 12), 2, 2)
         else:
-            pen = QPen(cor, 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-            p.setPen(pen)
+            p.setPen(QPen(cor, 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
             c = QPoint(w // 2, h // 2)
             if self.forma == "fechar":
                 p.drawLine(c.x() - 6, c.y() - 6, c.x() + 6, c.y() + 6)
@@ -60,31 +71,36 @@ class Flutuante(QWidget):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                          | Qt.WindowType.WindowStaysOnTopHint)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setWindowIcon(icones.icone_app())
         self._arrasto: QPoint | None = None
         self._pausado = False
         self._expandido = False
+        self._preferir_expandido = False
+        self.terminada = False
         quadro = QFrame(self)
         quadro.setObjectName("flutuante")
         raiz = QVBoxLayout(self)
         raiz.setContentsMargins(0, 0, 0, 0)
         raiz.addWidget(quadro)
         lay = QVBoxLayout(quadro)
-        lay.setContentsMargins(18, 14, 14, 16)
+        lay.setContentsMargins(16, 12, 12, 14)
         lay.setSpacing(10)
 
         cab = QHBoxLayout()
         cab.setSpacing(8)
-        self.ponto = QLabel()
-        self.ponto.setFixedSize(14, 14)
+        self.icone = QLabel()
+        self.icone.setPixmap(icones.pixmap("app", "", 24))
         self.titulo = QLabel("Automação")
         self.titulo.setStyleSheet("font-size:16px;font-weight:800;")
         self.andamento = QLabel("0/0 · 0%")
-        self.andamento.setStyleSheet(f"color:{estilo.TEXTO_SUAVE};font-size:15px;font-weight:600;")
-        self.selo = QLabel("Demo")
-        self.selo.setObjectName("selo")
-        self.i_pausa, self.i_parar = BotaoIcone("pausa"), BotaoIcone("parar")
+        self.andamento.setStyleSheet(f"color:{paleta.TEXTO_SUAVE};font-size:15px;font-weight:600;")
+        self.selo = Selo("Demo", "atencao", ponto=False)
+        self.i_pausa = BotaoIcone("pausa")
+        self.i_parar = BotaoIcone("parar", paleta.TONS["erro"].forte)
         self.i_expandir, self.i_fechar = BotaoIcone("baixo"), BotaoIcone("fechar")
-        for w in (self.ponto, self.titulo, self.andamento, self.selo):
+        self.i_pausa.setToolTip("Pausar após o registro atual")
+        self.i_parar.setToolTip("Parar após o registro atual")
+        for w in (self.icone, self.titulo, self.andamento, self.selo):
             cab.addWidget(w)
         cab.addStretch(1)
         for w in (self.i_pausa, self.i_parar, self.i_expandir, self.i_fechar):
@@ -92,12 +108,18 @@ class Flutuante(QWidget):
         lay.addLayout(cab)
 
         self.barra = QProgressBar()
-        self.barra.setObjectName("fina")
         self.barra.setTextVisible(False)
         lay.addWidget(self.barra)
-        self.etapa = QLabel("Aguardando")
-        self.etapa.setStyleSheet(f"color:{estilo.TEXTO_SUAVE};font-size:14px;")
-        lay.addWidget(self.etapa)
+        rodape = QHBoxLayout()
+        rodape.setSpacing(12)
+        self.estado = QLabel("")
+        self.estado.setStyleSheet("font-weight:700;")
+        self.detalhe = RotuloEncurtado("", direita=True)
+        self.detalhe.setStyleSheet(f"color:{paleta.TEXTO_SUAVE};")
+        rodape.addWidget(self.estado, 0)
+        rodape.addWidget(self.detalhe, 1)
+        lay.addLayout(rodape)
+        self.tom_estado = "informacao"
 
         self.detalhes = QWidget()
         dl = QVBoxLayout(self.detalhes)
@@ -107,16 +129,16 @@ class Flutuante(QWidget):
         grade.setSpacing(8)
         self._numeros: dict[str, QLabel] = {}
         self._rotulos: dict[str, QLabel] = {}
-        for chave, rotulo, cor in (("concluidas", "Concluídas", estilo.COR_VERDE), ("erros", "Erros", estilo.COR_VERMELHO),
-                                   ("ja", "Já feito", estilo.COR_ROXO), ("restantes", "Restantes", estilo.COR_AZUL)):
+        for chave, rotulo, tom in (("concluidas", "Concluídas", "sucesso"), ("erros", "Erros", "erro"),
+                                   ("ja", "Já feito", "destaque"), ("restantes", "Restantes", "informacao")):
             mini = QFrame()
             mini.setObjectName("mini")
             ml = QVBoxLayout(mini)
             ml.setContentsMargins(12, 8, 12, 8)
             ml.setSpacing(0)
             r, n = QLabel(rotulo), QLabel("0")
-            r.setStyleSheet(f"color:{estilo.TEXTO_SUAVE};font-size:13px;")
-            n.setStyleSheet(f"color:{cor};font-size:22px;font-weight:800;")
+            r.setStyleSheet(f"color:{paleta.TEXTO_SUAVE};font-size:12px;")
+            n.setStyleSheet(f"color:{paleta.tom(tom).forte};font-size:22px;font-weight:800;")
             ml.addWidget(r)
             ml.addWidget(n)
             grade.addWidget(mini)
@@ -127,12 +149,12 @@ class Flutuante(QWidget):
         info.setVerticalSpacing(4)
         self.rotulo_item = QLabel("Auto atual")
         self.item = QLabel("-")
-        self.item.setStyleSheet("font-weight:700;font-size:15px;")
         self.rotulo_etapa = QLabel("Etapa")
         self.etapa_atual = QLabel("-")
-        self.etapa_atual.setStyleSheet("font-weight:700;font-size:15px;")
+        for w in (self.item, self.etapa_atual):
+            w.setStyleSheet("font-weight:700;font-size:14px;")
         for w in (self.rotulo_item, self.rotulo_etapa):
-            w.setStyleSheet(f"color:{estilo.TEXTO_SUAVE};font-size:14px;")
+            w.setStyleSheet(f"color:{paleta.TEXTO_SUAVE};font-size:13px;")
         info.addWidget(self.rotulo_item, 0, 0)
         info.addWidget(self.item, 0, 1)
         info.addWidget(self.rotulo_etapa, 1, 0)
@@ -145,7 +167,7 @@ class Flutuante(QWidget):
         self.botao_parar.setObjectName("perigo")
         self.botao_app = QPushButton("Abrir app")
         for b in (self.botao_pausa, self.botao_parar, self.botao_app):
-            b.setStyleSheet("font-weight:700;padding:11px 0;")
+            b.setMinimumHeight(38)
             botoes.addWidget(b, 1)
         dl.addLayout(botoes)
         lay.addWidget(self.detalhes)
@@ -157,26 +179,37 @@ class Flutuante(QWidget):
         self.i_expandir.clicked.connect(lambda: self.expandir(not self._expandido))
         self.i_fechar.clicked.connect(self.hide)
         self.botao_app.clicked.connect(self.abrir_app)
-        self._cor_ponto(estilo.DESTAQUE)
+        self.definir_estado(EXECUTANDO, "informacao")
         self.expandir(False)
 
     # ---------------------------------------------------------------- aparência
-    def _cor_ponto(self, cor: str) -> None:
-        self.ponto.setStyleSheet(f"background:{cor};border-radius:7px;")
-
     def expandir(self, sim: bool) -> None:
+        sim = sim and not self.terminada
         self._expandido = sim
+        if not self.terminada:
+            self._preferir_expandido = sim
         self.detalhes.setVisible(sim)
-        self.i_pausa.setVisible(not sim)
-        self.i_parar.setVisible(not sim)
-        self.selo.setVisible(True)
         self.i_expandir.forma = "cima" if sim else "baixo"
         self.i_expandir.update()
-        self.setFixedWidth(400 if sim else 440)
+        self.i_parar.setVisible(not sim and not self.terminada)
+        self.setFixedWidth(460)
         self.adjustSize()
+
+    def definir_estado(self, texto: str, tom: str) -> None:
+        """Estado à esquerda do rodapé, com a cor do tom da situação."""
+        self.tom_estado = tom
+        self.estado.setText(f"● {texto}")
+        self.estado.setStyleSheet(f"font-weight:700;color:{paleta.tom(tom).texto};")
+
+    def texto_estado(self) -> str:
+        return self.estado.text().removeprefix("● ")
 
     def _alternar(self) -> None:
         (self.continuar if self._pausado else self.pausar).emit()
+
+    def _detalhe_atual(self) -> None:
+        partes = [x for x in (self.item.text(), self.etapa_atual.text()) if x and x != "-"]
+        self.detalhe.definir(" · ".join(partes))
 
     # ---------------------------------------------------------------- andamento
     def configurar(self, nome: str, rotulo_item: str, rotulo_ja: str) -> None:
@@ -184,31 +217,39 @@ class Flutuante(QWidget):
         self.rotulo_item.setText(rotulo_item)
         self._rotulos["ja"].setText(rotulo_ja)
 
+    def preparar_nova(self) -> None:
+        """Nova fila: volta Pausar, Parar e expandir, e a preferência de painel expandido."""
+        self.terminada = False
+        for b in (self.botao_pausa, self.botao_parar, self.i_pausa, self.i_parar):
+            b.setEnabled(True)
+        self.i_pausa.setVisible(True)
+        self.i_expandir.setVisible(True)
+        self.expandir(self._preferir_expandido)
+
     def iniciar(self, total: int) -> None:
         self.barra.setMaximum(max(total, 1))
         self.barra.setValue(0)
         self.definir_pausado(False)
-        self.botao_parar.setEnabled(True)
-        self.i_parar.setEnabled(True)
-        self.etapa.setText("Preparando…")
+        self.definir_estado(EXECUTANDO, "informacao")
         self.item.setText("-")
         self.etapa_atual.setText("-")
+        self.detalhe.definir("Preparando…")
         self.andamento.setText(f"0/{total} · 0%")
-        self._cor_ponto(estilo.DESTAQUE)
-        self.mover_para_canto()
+        if not self.isVisible():
+            self.mover_para_canto()
         self.show()
 
     def linha(self, indice: int, total: int, auto: str) -> None:
         self.item.setText(auto)
         self.etapa_atual.setText("-")
+        self._detalhe_atual()
 
     def passo(self, etapa: str) -> None:
-        legivel = etapa.replace("_", " ").capitalize()
-        self.etapa_atual.setText(legivel)
-        if not self._pausado:
-            self.etapa.setText(f"Executando · {legivel}")
+        """`etapa` já vem com o texto da tela da automação."""
+        self.etapa_atual.setText(etapa)
+        self._detalhe_atual()
 
-    def progresso(self, feitas: int, texto: str, total: int | None = None) -> None:
+    def progresso(self, feitas: int, texto: str = "", total: int | None = None) -> None:
         self.barra.setValue(feitas)
         total = total if total is not None else self.barra.maximum()
         self.andamento.setText(f"{feitas}/{total} · {round(100 * feitas / max(total, 1))}%")
@@ -221,22 +262,27 @@ class Flutuante(QWidget):
         self._pausado = pausado
         self.botao_pausa.setText("Continuar" if pausado else "Pausar")
         self.i_pausa.forma = "continuar" if pausado else "pausa"
+        self.i_pausa.setToolTip("Continuar" if pausado else "Pausar após o registro atual")
         self.i_pausa.update()
-        self._cor_ponto("#e08a1e" if pausado else estilo.DESTAQUE)
-        if pausado:
-            self.etapa.setText("Em pausa (vale após o registro atual)")
 
-    def finalizar(self, texto: str) -> None:
-        self.etapa.setText(texto)
-        self.botao_pausa.setEnabled(False)
-        self.botao_parar.setEnabled(False)
-        self.i_pausa.setEnabled(False)
-        self.i_parar.setEnabled(False)
-        self._cor_ponto(estilo.COR_VERDE)
+    def pedir_parada(self) -> None:
+        self.definir_estado(PARANDO, "atencao")
+        for b in (self.botao_pausa, self.botao_parar, self.i_pausa, self.i_parar):
+            b.setEnabled(False)
 
-    def preparar_nova(self) -> None:
-        self.botao_pausa.setEnabled(True)
-        self.i_pausa.setEnabled(True)
+    def finalizar(self, estado: str, tom: str, resumo: str = "") -> None:
+        """Fim da fila: some Pausar, Parar e expandir (fica só o ✕); concluída ou parada mostra o resumo, e a
+        interrompida mantém o Auto e a etapa do momento."""
+        self.definir_estado(estado, tom)
+        if resumo:
+            self.detalhe.definir(resumo)
+        self.terminada = True
+        self.expandir(False)
+        for b in (self.botao_pausa, self.botao_parar, self.i_pausa, self.i_parar):
+            b.setEnabled(False)
+        for b in (self.i_pausa, self.i_parar, self.i_expandir):
+            b.setVisible(False)
+        self.adjustSize()
 
     def mover_para_canto(self) -> None:
         tela = self.screen().availableGeometry() if self.screen() else None
