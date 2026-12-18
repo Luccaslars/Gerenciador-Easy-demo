@@ -10,8 +10,8 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QAction, QBrush, QColor, QFontMetrics, QPainter
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QAction, QBrush, QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
-    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -39,68 +38,21 @@ from ..nucleo.planilha import ler_planilha
 from . import historico, icones, paleta
 from . import situacao as S
 from .componentes import Faixa, Numero, RotuloEncurtado, Selo, cartao, icone_cartao, rotulo
+from .tabela import (
+    IDENTIFICADORES,
+    PAPEL_APTA,
+    PAPEL_ATIVA,
+    PAPEL_STATUS,
+    CaixaDelegate,
+    SituacaoDelegate,
+)
 from .trabalhador import Trabalhador
 from .util import abrir_pasta
 
-#: colunas de identificação: nunca são cortadas e entram na busca
-IDENTIFICADORES = ("auto", "placa", "codigo", "originaria")
 #: filtros na ordem da tela; os de `SEMPRE` aparecem mesmo com zero ("ja" usa o Status da ficha no plural)
 FILTROS = (("todas", "Todas"), ("prontas", "Prontas"), ("manuais", "Manuais"), ("fila", "Na fila"), ("ja", ""),
            ("concluidas", "Concluídas"), ("erros", "Erros"), ("conferir", "A conferir"))
 SEMPRE = ("todas", "concluidas", "erros")
-PAPEL_STATUS = Qt.ItemDataRole.UserRole + 3       # Status real da linha (a tela mostra a etiqueta)
-PAPEL_APTA = Qt.ItemDataRole.UserRole + 1         # na caixa de seleção: a linha é apta
-PAPEL_ATIVA = Qt.ItemDataRole.UserRole + 2        # a linha em andamento
-
-
-class SituacaoDelegate(QStyledItemDelegate):
-    """Desenha a Situação como etiqueta "● texto" no tom do grupo; a linha em andamento vira pílula azul cheia."""
-
-    def __init__(self, ficha: Ficha, pai=None) -> None:
-        super().__init__(pai)
-        self.ja_feito = ficha.ja_feito
-
-    @staticmethod
-    def _fonte(option):
-        fonte = option.font
-        fonte.setWeight(fonte.Weight.DemiBold)
-        return fonte
-
-    def sizeHint(self, option, index) -> QSize:  # noqa: N802
-        largura = QFontMetrics(self._fonte(option)).horizontalAdvance("● " + (index.data() or "")) + 44
-        return QSize(largura, 40)
-
-    def paint(self, painter, option, index) -> None:  # noqa: N802
-        texto = index.data() or ""
-        if not texto:
-            return super().paint(painter, option, index)
-        if index.data(PAPEL_ATIVA):
-            painter.fillRect(option.rect, QColor(paleta.LINHA_ATIVA))
-        grupo = S.categoria(index.data(PAPEL_STATUS) or texto, self.ja_feito)
-        t = paleta.tom(S.TOM_DA_CATEGORIA.get(grupo or "", "neutro"))
-        fundo, cor = (paleta.AZUL, paleta.TEXTO_SOBRE_AZUL) if grupo == "andamento" else (t.fundo, t.texto)
-        painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        fonte = self._fonte(option)
-        painter.setFont(fonte)
-        etiqueta = "● " + texto
-        largura = QFontMetrics(fonte).horizontalAdvance(etiqueta) + 26
-        r = QRect(option.rect.left() + 6, option.rect.center().y() - 13, min(largura, option.rect.width() - 10), 26)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(fundo))
-        painter.drawRoundedRect(QRectF(r), 13, 13)
-        painter.setPen(QColor(cor))
-        painter.drawText(r, Qt.AlignmentFlag.AlignCenter, etiqueta)
-        painter.restore()
-
-
-class CaixaDelegate(QStyledItemDelegate):
-    """Coluna da caixa de seleção: a linha em andamento ganha uma barra azul à esquerda."""
-
-    def paint(self, painter, option, index) -> None:  # noqa: N802
-        super().paint(painter, option, index)
-        if index.data(PAPEL_ATIVA):
-            painter.fillRect(QRect(option.rect.left(), option.rect.top(), 3, option.rect.height()), QColor(paleta.AZUL))
 
 
 class PaginaAutomacao(QWidget):
@@ -175,8 +127,17 @@ class PaginaAutomacao(QWidget):
         cab.addWidget(self.selo, 0, Qt.AlignmentFlag.AlignTop)
         cab.addWidget(demo, 0, Qt.AlignmentFlag.AlignTop)
         raiz.addLayout(cab)
+        self._montar_campos(raiz)
+        self._montar_numeros(raiz)
+        self._montar_filtros(raiz)
+        self._montar_tabela(raiz)
+        self._montar_rodape(raiz)
+        self._mensagem = ("Escolha uma planilha .xlsx: arraste para esta tela, use Ctrl+O ou Usar exemplo. Os "
+                          "resultados vão para uma cópia; a planilha original nunca é alterada.", "informacao")
 
-        # planilha, aba e parâmetros
+    def _montar_campos(self, raiz: QVBoxLayout) -> None:
+        """Planilha, aba e parâmetros da automação."""
+        f = self.ficha
         self.caminho = QLineEdit()
         self.caminho.setVisible(False)
         self.nome_planilha = RotuloEncurtado("Nenhuma planilha escolhida", "valor-campo")
@@ -215,7 +176,8 @@ class PaginaAutomacao(QWidget):
             self._widgets_param[p.chave] = w
         raiz.addLayout(campos)
 
-        # números e progresso numa linha
+    def _montar_numeros(self, raiz: QVBoxLayout) -> None:
+        """Números, progresso e a faixa de avisos."""
         c_num = cartao()
         ln = QHBoxLayout(c_num)
         ln.setContentsMargins(20, 12, 20, 12)
@@ -246,7 +208,8 @@ class PaginaAutomacao(QWidget):
         self.faixa = Faixa()
         raiz.addWidget(self.faixa)
 
-        # filtros com contagem e busca
+    def _montar_filtros(self, raiz: QVBoxLayout) -> None:
+        """Pílulas de filtro com contagem e a busca."""
         filtros = QHBoxLayout()
         filtros.setSpacing(8)
         self.grupo_filtros = QButtonGroup(self)
@@ -273,7 +236,9 @@ class PaginaAutomacao(QWidget):
         filtros.addWidget(self.busca)
         raiz.addLayout(filtros)
 
-        # tabela
+    def _montar_tabela(self, raiz: QVBoxLayout) -> None:
+        """A tabela das linhas da planilha."""
+        f = self.ficha
         cols = ["Todas", *[r for _, r in f.colunas_tabela], "Situação", "Resultado"]
         self.col_situacao, self.col_resultado = len(cols) - 2, len(cols) - 1
         quadro = cartao()
@@ -308,7 +273,9 @@ class PaginaAutomacao(QWidget):
         ql.addWidget(self.tabela)
         raiz.addWidget(quadro, 1)
 
-        # rodapé: os botões dependem do momento (antes, durante, depois da fila)
+    def _montar_rodape(self, raiz: QVBoxLayout) -> None:
+        """Rodapé: os botões dependem do momento (antes, durante, depois da fila)."""
+        f = self.ficha
         rodape = QHBoxLayout()
         rodape.setSpacing(10)
         self.rodape_texto = rotulo("")
@@ -337,8 +304,6 @@ class PaginaAutomacao(QWidget):
         for b in (self.b_selecao, self.b_iniciar, self.b_pausar, self.b_parar, self.b_abrir, self.b_salvar):
             rodape.addWidget(b)
         raiz.addLayout(rodape)
-        self._mensagem = ("Escolha uma planilha .xlsx: arraste para esta tela, use Ctrl+O ou Usar exemplo. Os "
-                          "resultados vão para uma cópia; a planilha original nunca é alterada.", "informacao")
 
     def _dica_busca(self) -> str:
         nomes = ["AIT" if "AIT" in r else r if r == "Auto" else r.lower()
