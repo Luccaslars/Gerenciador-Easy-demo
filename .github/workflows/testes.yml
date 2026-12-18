@@ -1,7 +1,24 @@
 name: testes
 on: [push, pull_request]
 jobs:
+  qualidade:
+    name: Lint e tipos
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Lint (ruff)
+        run: ruff check .
+      - name: Tipos (mypy)
+        run: mypy
+
   testes:
+    name: Testes e cobertura
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -17,6 +34,10 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m playwright install --with-deps chromium
       - name: Núcleo, fluxos e interface (sem navegador)
-        run: python -m pytest -v -m "not e2e"
+        run: python -m pytest -v -m "not e2e" --cov --cov-report=
       - name: Ponta a ponta das três automações contra o portal fictício
-        run: python -m pytest -v -m e2e
+        run: python -m pytest -v -m e2e --cov --cov-append --cov-report=
+      - name: Cobertura
+        run: |
+          python -m coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report
