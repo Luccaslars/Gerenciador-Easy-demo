@@ -44,6 +44,9 @@ class Ficha:
     gerar_exemplo: Callable[[Path, bool], tuple[Path, dict[str, str]]]
     parametros: tuple[Parametro, ...] = ()
     status_da_situacao: dict[str, str] = field(default_factory=dict)
+    #: tempo de um item feito à mão, medido no setor (cadastro 2 min 30 s, despesa 2 min, fatura 4 min 30 s);
+    #: None usa o valor geral da Config
+    minutos_manuais: float | None = None
 
     def status(self) -> dict[str, str]:
         return {**status_comuns(self.ja_feito), **self.status_da_situacao}

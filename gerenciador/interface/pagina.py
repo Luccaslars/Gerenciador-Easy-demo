@@ -202,11 +202,13 @@ class PaginaAutomacao(QWidget):
         ln = QHBoxLayout(c_num)
         ln.setContentsMargins(20, 12, 20, 12)
         ln.setSpacing(30)
-        self.n_total = Numero("Total", paleta.TEXTO)
+        # "Selecionadas" e não "Total": a fila roda só as linhas marcadas, e a pílula Todas conta a planilha inteira
+        self.n_total = Numero("Selecionadas", paleta.TEXTO)
         self.n_concluidas = Numero("Concluídas", paleta.TONS["sucesso"].forte)
         self.n_erros = Numero("Erros", paleta.TONS["erro"].forte)
+        self.n_conferir = Numero(S.ROTULO_A_CONFERIR, paleta.TONS["atencao"].forte)
         self.n_restantes = Numero("Restantes", paleta.TONS["informacao"].forte)
-        for w in (self.n_total, self.n_concluidas, self.n_erros, self.n_restantes):
+        for w in (self.n_total, self.n_concluidas, self.n_erros, self.n_conferir, self.n_restantes):
             ln.addWidget(w)
         prog = QVBoxLayout()
         prog.setSpacing(8)
@@ -382,8 +384,12 @@ class PaginaAutomacao(QWidget):
         return S.contar(self.status_das_linhas(), self.ficha.ja_feito)
 
     def erros_da_fila(self) -> int:
-        """Erros da tela: Erro mais A conferir (o "Verificar" da planilha)."""
-        return sum(v for k, v in self.contagem.items() if k == "Erro" or k.casefold().startswith("verificar"))
+        """Linhas com Erro: falharam sem efeito no sistema e podem ser corrigidas e rodadas de novo."""
+        return self.contagem.get("Erro", 0)
+
+    def conferir_da_fila(self) -> int:
+        """Linhas A conferir (o "Verificar" da planilha): podem ter tido efeito e pedem conferência no sistema."""
+        return sum(v for k, v in self.contagem.items() if k.casefold().startswith("verificar"))
 
     def atencao(self) -> list[tuple[str, str, str, str]]:
         """Linhas desta sessão com Erro ou A conferir: (selo, tom, auto, resultado)."""
@@ -393,7 +399,7 @@ class PaginaAutomacao(QWidget):
             grupo = S.categoria(self._status(i), self.ficha.ja_feito)
             if grupo in ("erros", "conferir"):
                 saida.append(("Erro" if grupo == "erros" else S.ROTULO_A_CONFERIR,
-                              "erro",  # A conferir em vermelho, como na tabela
+                              S.TOM_DA_CATEGORIA[grupo],  # o mesmo tom da etiqueta na tabela
                               self.tabela.item(i, col_auto).text(), self.tabela.item(i, self.col_resultado).text()))
         return saida
 
@@ -472,11 +478,12 @@ class PaginaAutomacao(QWidget):
             self.n_total.definir(total)
             self.n_concluidas.definir(self.contagem.get("Concluída", 0))
             self.n_erros.definir(self.erros_da_fila())
+            self.n_conferir.definir(self.conferir_da_fila())
             self.n_restantes.definir(max(total - feitas, 0))
         else:
             total, feitas = len(self.selecionadas()), 0
-            self.n_total.definir(self.tabela.rowCount())
-            for n in (self.n_concluidas, self.n_erros):
+            self.n_total.definir(total)
+            for n in (self.n_concluidas, self.n_erros, self.n_conferir):
                 n.definir(0)
             self.n_restantes.definir(total)
         self.barra.setMaximum(max(total, 1))
@@ -548,6 +555,13 @@ class PaginaAutomacao(QWidget):
             it.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled if apta and not travar
                         else Qt.ItemFlag.NoItemFlags)
         self.tabela.blockSignals(sinais)
+        self._cabecalho_caixas()
+
+    def _cabecalho_caixas(self) -> None:
+        """A coluna das caixas só se chama "Todas" quando há linha marcável; sem caixas, o cabeçalho fica vazio."""
+        cab = self.tabela.horizontalHeaderItem(0)
+        if cab is not None:
+            cab.setText("Todas" if self._aptas() else "")
 
     def _marcar_ativa(self, i: int | None) -> None:
         """Destaca a linha em andamento (fundo claro e barra azul); `None` tira o destaque."""
@@ -697,16 +711,14 @@ class PaginaAutomacao(QWidget):
             caixa.setData(Qt.ItemDataRole.UserRole, ln.linha)
             self.tabela.setItem(i, 0, caixa)
             for j, (chave, _) in enumerate(self.ficha.colunas_tabela, start=1):
-                v = ln.dados.get(chave)
-                if hasattr(v, "strftime"):
-                    v = v.strftime("%d/%m/%Y")
-                self.tabela.setItem(i, j, QTableWidgetItem("" if v is None else str(v)))
+                self.tabela.setItem(i, j, QTableWidgetItem(S.texto_da_celula(chave, ln.dados.get(chave))))
             self.tabela.setItem(i, self.col_situacao, QTableWidgetItem())
             self._definir_status(i, pronta if ln.apta else (ln.anterior or ln.status))
             res = QTableWidgetItem(S.mensagem_legivel(ln.motivo))
             res.setToolTip(res.text())
             self.tabela.setItem(i, self.col_resultado, res)
         self.tabela.blockSignals(sinais)
+        self._cabecalho_caixas()
         self.saida = ""
         self.lida_em = datetime.now()
         cont = self.contagem_por_grupo()
@@ -831,13 +843,10 @@ class PaginaAutomacao(QWidget):
         self.terminou.emit(self)
 
     def resumo_fim(self, contagem: dict[str, int]) -> str:
-        """"N concluídas · M erros" (+ já feitas), o mesmo texto do widget."""
-        erros = sum(v for k, v in contagem.items() if k == "Erro" or k.casefold().startswith("verificar"))
-        partes = [S.plural(contagem.get("Concluída", 0), "concluída", "concluídas"), S.plural(erros, "erro", "erros")]
-        ja = contagem.get(self.ficha.ja_feito, 0)
-        if ja:
-            partes.append(f"{ja} {self.ficha.ja_feito.lower()}{'' if ja == 1 else 's'}")
-        return " · ".join(partes)
+        """"N concluídas · M erros" (+ a conferir e já feitas), o mesmo texto do widget."""
+        conferir = sum(v for k, v in contagem.items() if k.casefold().startswith("verificar"))
+        return S.resumo(contagem.get("Concluída", 0), contagem.get("Erro", 0), conferir,
+                        contagem.get(self.ficha.ja_feito, 0), self.ficha.ja_feito)
 
     def _ao_evento(self, e: Evento) -> None:
         d = e.dados

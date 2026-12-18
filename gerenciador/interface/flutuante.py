@@ -131,7 +131,8 @@ class Flutuante(QWidget):
         self._numeros: dict[str, QLabel] = {}
         self._rotulos: dict[str, QLabel] = {}
         for chave, rotulo, tom in (("concluidas", "Concluídas", "sucesso"), ("erros", "Erros", "erro"),
-                                   ("ja", "Já feito", "destaque"), ("restantes", "Restantes", "informacao")):
+                                   ("conferir", "A conferir", "atencao"), ("ja", "Já feito", "destaque"),
+                                   ("restantes", "Restantes", "informacao")):
             mini = QFrame()
             mini.setObjectName("mini")
             ml = QVBoxLayout(mini)
@@ -255,8 +256,9 @@ class Flutuante(QWidget):
         total = total if total is not None else self.barra.maximum()
         self.andamento.setText(f"{feitas}/{total} · {round(100 * feitas / max(total, 1))}%")
 
-    def contagens(self, concluidas: int, erros: int, ja: int, restantes: int) -> None:
-        for chave, valor in (("concluidas", concluidas), ("erros", erros), ("ja", ja), ("restantes", restantes)):
+    def contagens(self, concluidas: int, erros: int, conferir: int, ja: int, restantes: int) -> None:
+        for chave, valor in (("concluidas", concluidas), ("erros", erros), ("conferir", conferir), ("ja", ja),
+                             ("restantes", restantes)):
             self._numeros[chave].setText(str(valor))
 
     def definir_pausado(self, pausado: bool) -> None:

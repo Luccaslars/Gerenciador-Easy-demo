@@ -203,7 +203,7 @@ class JanelaPrincipal(QMainWindow):
 
     # ---------------------------------------------------------------- fila ativa
     def _contagens(self, pagina: PaginaAutomacao) -> None:
-        self.flutuante.contagens(pagina.contagem.get("Concluída", 0), pagina.erros_da_fila(),
+        self.flutuante.contagens(pagina.contagem.get("Concluída", 0), pagina.erros_da_fila(), pagina.conferir_da_fila(),
                                  pagina.contagem.get(pagina.ficha.ja_feito, 0), max(pagina.total - pagina.feitas, 0))
 
     def _ao_iniciar(self, pagina: PaginaAutomacao) -> None:
@@ -262,9 +262,7 @@ class JanelaPrincipal(QMainWindow):
             estado, tom = pagina.fim
             resumo = ""
             if estado != S.INTERROMPIDA:
-                erros = pagina.erros_da_fila()
-                resumo = (f"{S.plural(pagina.contagem.get('Concluída', 0), 'concluída', 'concluídas')} · "
-                          f"{S.plural(erros, 'erro', 'erros')}")
+                resumo = S.resumo(pagina.contagem.get("Concluída", 0), pagina.erros_da_fila(), pagina.conferir_da_fila())
             f.progresso(pagina.feitas, "", pagina.total)
             f.finalizar(estado, tom, resumo)
             self._fim_mostrado = True

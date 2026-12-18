@@ -216,8 +216,11 @@ def test_fila_rodando_destaca_linha_trava_caixas_e_atualiza_flutuante(janela):
     p._ao_evento(Evento("linha_fim", {"auto": "A1", "linha": linhas[0], "status": "Verificar",
                                       "resultado": "Faturamento Manual", "situacao": "VERIFICAR", "interromper": False}))
     assert p.linha_ativa() is None and p.tabela.item(i, p.col_situacao).text() == "A conferir"
-    assert p.n_erros.numero.text() == "1" and f._numeros["erros"].text() == "1"
-    assert p.filtros["conferir"].isVisibleTo(p)
+    # A conferir não é Erro: conta à parte na tela, no widget e na pílula
+    assert p.n_conferir.numero.text() == "1" and f._numeros["conferir"].text() == "1"
+    assert p.n_erros.numero.text() == "0" and f._numeros["erros"].text() == "0"
+    assert p.filtros["conferir"].isVisibleTo(p) and p.filtros["conferir"].text().split()[-1] == "1"
+    assert p.filtros["erros"].text().split()[-1] == "0"
 
     # Pausar e Parar só pedem: quem atende, entre um registro e outro, é o controlador
     p.pausar()
@@ -234,7 +237,7 @@ def test_fila_rodando_destaca_linha_trava_caixas_e_atualiza_flutuante(janela):
     p._ao_evento(Evento("fim", {"resumo": resumo(p, "PARADA_SOLICITADA", True)}))
     p.trabalhador = None
     p._ao_terminar()
-    assert f.texto_estado() == "Fila parada" and f.detalhe.texto() == "0 concluídas · 1 erro"
+    assert f.texto_estado() == "Fila parada" and f.detalhe.texto() == "0 concluídas · 0 erros · 1 a conferir"
     assert not f.i_pausa.isVisibleTo(f) and not f.i_parar.isVisibleTo(f) and f.i_fechar.isVisibleTo(f)
     assert "Execução encerrada: Fila parada." in p.faixa.text() and "PARADA_SOLICITADA" not in p.faixa.text()
     # as linhas que não rodaram voltam a ser prontas
@@ -316,12 +319,13 @@ def test_visao_geral_cartoes_atencao_e_execucoes_recentes(janela):
     assert len(v.cartoes) == len(janela.paginas)
     assert all(c.selo.texto() == "Sem planilha" for c in v.cartoes)
     d = Diario(janela.cfg.banco, automacao="DESPESA", execucao="20261216_100000")
-    for k, situacao in enumerate(("PROCESSAR", "PROCESSAR", "ERRO"), start=1):
+    for k, situacao in enumerate(("PROCESSAR", "PROCESSAR", "ERRO", "VERIFICAR"), start=1):
         d.iniciar(f"TESTE_AUTO_00{k}")
         d.concluir(ResultadoLinha(k, f"TESTE_AUTO_00{k}", situacao, "ok", resultado_registrado=True))
     d.fechar()
     execs = historico.execucoes(janela.cfg)
-    assert len(execs) == 1 and execs[0]["linhas"] == 3 and execs[0]["concluidas"] == 2 and execs[0]["erros"] == 1
+    assert len(execs) == 1 and execs[0]["linhas"] == 4 and execs[0]["concluidas"] == 2
+    assert execs[0]["erros"] == 1 and execs[0]["conferir"] == 1   # Verificar não entra como erro
     p = pagina(janela, "DESPESA")
     p.usar_exemplo()
     linhas = comecar(janela, p)
@@ -359,6 +363,9 @@ def test_fila_real_pela_interface_nao_altera_a_planilha_original(janela, qapp, p
     janela.cfg.url_portal = url
     p = pagina(janela, "DESPESA")
     p.usar_exemplo()
+    col_valor = 1 + [k for k, _ in p.ficha.colunas_tabela].index("valor")
+    assert all(p.tabela.item(i, col_valor).text().startswith("R$ ") for i in p._aptas())   # valor em reais
+    assert p.tabela.horizontalHeaderItem(0).text() == "Todas" and p.n_total.numero.text() == str(len(p.selecionadas()))
     original = hashlib.sha256(open(p.caminho.text(), "rb").read()).hexdigest()
     p.iniciar()
     assert p.rodando and janela.flutuante.isVisible()
@@ -369,8 +376,23 @@ def test_fila_real_pela_interface_nao_altera_a_planilha_original(janela, qapp, p
     assert not p.rodando and p.fim and p.fim[0] == "Fila concluída"
     assert hashlib.sha256(open(p.caminho.text(), "rb").read()).hexdigest() == original   # só a cópia muda
     assert p.saida and p.saida != p.caminho.text() and p.b_salvar.isVisibleTo(p)
+    assert p.tabela.horizontalHeaderItem(0).text() == ("Todas" if p._aptas() else "")
     f = janela.flutuante
-    assert f.texto_estado() == "Fila concluída" and re.fullmatch(r"\d+ concluídas? · \d+ erros?", f.detalhe.texto())
+    assert f.texto_estado() == "Fila concluída" and re.fullmatch(r"\d+ concluídas? · \d+ erros?( · \d+ a conferir)?", f.detalhe.texto())
     for texto in (p.faixa.text(), f.texto_estado(), *[p.tabela.item(i, p.col_resultado).text()
                                                       for i in range(p.tabela.rowCount())]):
         assert not re.search(r"\b[A-Z]+_[A-Z_]+\b", texto), texto   # nada de código interno cru na tela
+
+
+def test_texto_da_celula_e_resumo_separam_erro_de_a_conferir():
+    from decimal import Decimal
+    assert S.texto_da_celula("valor", 88.38) == "R$ 88,38"
+    assert S.texto_da_celula("valor", Decimal("1234.5")) == "R$ 1.234,50"
+    assert S.texto_da_celula("valor", "abc") == "abc" and S.texto_da_celula("valor", None) == ""
+    assert S.texto_da_celula("placa", "RUC1A11") == "RUC1A11"
+    assert S.resumo(4, 0, 2) == "4 concluídas · 0 erros · 2 a conferir"
+    assert S.resumo(1, 1, 0, 1, "Já lançada") == "1 concluída · 1 erro · 1 já lançada"
+    cont = S.contar(["Erro", "Verificar", "Verificar Cadastro", "Concluída"], "Já lançada")
+    assert S.contagem_da_pilula("erros", 4, cont) == 1 and S.contagem_da_pilula("conferir", 4, cont) == 2
+    assert S.corresponde("erros", "Erro", "") and not S.corresponde("erros", "Verificar", "")
+    assert S.TOM_DA_CATEGORIA["conferir"] != S.TOM_DA_CATEGORIA["erros"]

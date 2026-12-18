@@ -44,13 +44,14 @@ def estado(cfg: Config) -> tuple[str, str]:
 
 
 def execucoes(cfg: Config, limite: int = 5) -> list[dict]:
-    """As últimas filas: automação, linhas, início, fim, concluídas e erros (Erro e Verificar)."""
+    """As últimas filas: automação, linhas, início, fim, concluídas, erros (Erro) e a conferir (Verificar)."""
     if not cfg.banco.exists():
         return []
     sql = ("SELECT execucao, substr(chave, 1, instr(chave, '|') - 1) AS automacao, MIN(registrado_em),"
            " MAX(registrado_em), COUNT(DISTINCT chave),"
            " SUM(estado != 'EM_ANDAMENTO' AND situacao = 'PROCESSAR'),"
-           " SUM(estado != 'EM_ANDAMENTO' AND situacao NOT IN ('PROCESSAR', 'JA_FEITO')), MAX(id)"
+           " SUM(estado != 'EM_ANDAMENTO' AND situacao NOT IN ('PROCESSAR', 'JA_FEITO', 'VERIFICAR')),"
+           " SUM(estado != 'EM_ANDAMENTO' AND situacao = 'VERIFICAR'), MAX(id)"
            " FROM eventos WHERE estado != 'RECUPERACAO_CONFIRMADA' GROUP BY execucao, automacao"
            " ORDER BY MAX(id) DESC LIMIT ?")
     try:
@@ -59,7 +60,7 @@ def execucoes(cfg: Config, limite: int = 5) -> list[dict]:
     except sqlite3.Error:
         return []
     return [{"automacao": a, "inicio": datetime.fromisoformat(i), "fim": datetime.fromisoformat(f), "linhas": n,
-             "concluidas": c or 0, "erros": e or 0} for _, a, i, f, n, c, e, _ in linhas]
+             "concluidas": c or 0, "erros": e or 0, "conferir": v or 0} for _, a, i, f, n, c, e, v, _ in linhas]
 
 
 def quando(inicio: datetime, fim: datetime, hoje: datetime | None = None) -> str:

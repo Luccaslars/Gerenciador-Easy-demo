@@ -174,7 +174,8 @@ def executar(ficha: Ficha, planilha_entrada: Path, cfg: Config, *, parametros: d
         except Exception:  # noqa: BLE001 - o resumo é um extra: a cópia já está gravada
             log.warning("Não foi possível gravar a aba de resumo.")
         resumo = Resumo(ficha.nome, str(planilha.saida), str(arquivo_log), lote, planilha.contagem(),
-                        time.perf_counter() - inicio, cfg.minutos_manuais_por_item)
+                        time.perf_counter() - inicio,
+                        ficha.minutos_manuais or cfg.minutos_manuais_por_item)
         emitir(Evento("fim", {"resumo": resumo}))
         return resumo
     finally:

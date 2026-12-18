@@ -86,6 +86,7 @@ class CartaoAutomacao(QWidget):
         if p.rodando or p.fim:
             self._numero(p.contagem.get("Concluída", 0), "concluídas", "sucesso")
             self._numero(p.erros_da_fila(), "erros", "erro")
+            self._numero(p.conferir_da_fila(), "a conferir", "atencao")
             self._numero(max(p.total - p.feitas, 0), "restantes", "informacao")
             self.barra.setMaximum(max(p.total, 1))
             self.barra.setValue(p.feitas)
@@ -208,6 +209,8 @@ class VisaoGeral(QWidget):
             numeros = S.plural(e["concluidas"], "concluída", "concluídas")
             if e["erros"]:
                 numeros += ", " + S.plural(e["erros"], "erro", "erros")
+            if e.get("conferir"):
+                numeros += f", {e['conferir']} {S.ROTULO_A_CONFERIR.lower()}"
             texto = dois_textos(f"{self._nome(e['automacao'])} · {S.plural(e['linhas'], 'linha', 'linhas')}",
                                 f"{historico.quando(e['inicio'], e['fim'])} · {numeros}")
             link = QPushButton("Resultados")

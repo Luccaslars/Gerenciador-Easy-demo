@@ -170,7 +170,7 @@ FICHA = Ficha(
     descricao="Cadastra a multa (ou a NIC a partir da originária), anexa a notificação em PDF e confere na grade.",
     perfil=PERFIL, colunas_tabela=(("auto", "Série/AIT"), ("placa", "Placa"), ("enquadramento", "Enquadramento"),
                                    ("orgao", "Órgão"), ("data", "Data"), ("originaria", "Originária")),
-    fluxo=FluxoCadastro, criar_executor=_executor, gerar_exemplo=gerar_exemplo,
+    fluxo=FluxoCadastro, criar_executor=_executor, gerar_exemplo=gerar_exemplo, minutos_manuais=2.5,
     parametros=(Parametro("pasta_aits", "Pasta das notificações", "pasta",
                           ajuda="Pasta com os PDFs das notificações; o AIT tem de estar no nome do arquivo"),),
 )

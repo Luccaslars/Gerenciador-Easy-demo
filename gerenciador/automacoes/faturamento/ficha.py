@@ -89,5 +89,5 @@ FICHA = Ficha(
     chave="FATURAMENTO", nome="Faturamento", verbo="Iniciar faturamento", ja_feito="Já faturado",
     descricao="Fatura a multa (PADRÃO pelo contrato ou AVULSO), gera e finaliza o boleto, anexa e envia por e-mail.",
     perfil=PERFIL, colunas_tabela=(("auto", "Auto"), ("placa", "Placa"), ("codigo", "Código"), ("email", "E-mail")),
-    fluxo=FluxoFaturamento, criar_executor=_executor, gerar_exemplo=gerar_exemplo,
+    fluxo=FluxoFaturamento, criar_executor=_executor, gerar_exemplo=gerar_exemplo, minutos_manuais=4.5,
 )

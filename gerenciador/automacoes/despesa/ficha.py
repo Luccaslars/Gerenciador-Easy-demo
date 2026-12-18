@@ -106,7 +106,7 @@ FICHA = Ficha(
     descricao="Lança a despesa da multa paga e anota na planilha o número gerado pelo sistema.",
     perfil=PERFIL, colunas_tabela=(("auto", "Série/AIT"), ("placa", "Placa"), ("valor", "Valor pago"),
                                    ("vencimento", "Vencimento")),
-    fluxo=FluxoDespesa, criar_executor=_executor, gerar_exemplo=gerar_exemplo,
+    fluxo=FluxoDespesa, criar_executor=_executor, gerar_exemplo=gerar_exemplo, minutos_manuais=2,
     parametros=(Parametro("fornecedor", "Fornecedor", "lista", FORNECEDORES,
                           "Fornecedor do lançamento (na produção vem de um arquivo local por computador)"),),
 )
