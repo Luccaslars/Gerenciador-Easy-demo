@@ -13,10 +13,11 @@ validação de cada linha). As regras abaixo valem para todas:
 from __future__ import annotations
 
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from openpyxl import load_workbook
 from openpyxl.styles import Font, PatternFill
@@ -118,7 +119,8 @@ def _ler(ws, perfil: PerfilPlanilha, col_status: int | None = None) -> tuple[int
     linhas, vistos = [], set()
     tipos = {c.chave: c for c in perfil.colunas}
     for r in range(cabecalho + 1, ws.max_row + 1):
-        dados = {chave: _valor(ws.cell(row=r, column=col), tipos[chave].identificador) for chave, col in colunas.items()}
+        dados = {chave: _valor(ws.cell(row=r, column=col), tipos[chave].identificador)
+                 for chave, col in colunas.items()}
         if not any(v not in (None, "") for v in dados.values()):
             continue
         auto = str(dados.get("auto") or "").upper()
@@ -148,7 +150,8 @@ def ler_planilha(caminho: Path, perfil: PerfilPlanilha, aba: str | None = None) 
     cabecalho, _ = _mapear(ws, perfil)
     col_status = _coluna_por_nome(ws, cabecalho, "Status")
     cabecalho, colunas, linhas = _ler(ws, perfil, col_status)
-    return LeituraPlanilha(linhas, colunas, cabecalho, [w.title for w in wb.worksheets if w.title != ABA_RESUMO], ws.title)
+    abas = [w.title for w in wb.worksheets if w.title != ABA_RESUMO]
+    return LeituraPlanilha(linhas, colunas, cabecalho, abas, ws.title)
 
 
 ABA_RESUMO = "Resumo Gerenciador"
@@ -238,8 +241,10 @@ class PlanilhaResultado:
 
     def gravar_resumo(self, titulo: str, motivo: str) -> None:
         ws = self.wb.create_sheet(ABA_RESUMO)
-        ws.append([titulo]); ws["A1"].font = Font(bold=True, size=13)
-        ws.append([f"Gerado em {datetime.now():%d/%m/%Y %H:%M}", f"Fim: {motivo}"]); ws.append([])
+        ws.append([titulo])
+        ws["A1"].font = Font(bold=True, size=13)
+        ws.append([f"Gerado em {datetime.now():%d/%m/%Y %H:%M}", f"Fim: {motivo}"])
+        ws.append([])
         ws.append(["Status", "Linhas"])
         for cel in ws[4]:
             cel.font = Font(bold=True)

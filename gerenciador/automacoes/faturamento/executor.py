@@ -33,7 +33,7 @@ class ExecutorFaturamento(NavegadorPortal):
         g = self.pesquisar_grade(auto)
         if g.situacao != "OK":
             return {"situacao": g.situacao, "erro": g.erro, "quantidade": g.ativas}
-        c = g.linha
+        c = g.unica
         if c["RECEITA"].upper().startswith("TÍTULO"):
             return {"situacao": "BOLETO_TITULO"}
         if "FATURA" in c["MOTORISTA"].upper():
@@ -59,6 +59,8 @@ class ExecutorFaturamento(NavegadorPortal):
         if not t.locator("#abrir-contrato").count():
             return {"situacao": "ERRO", "resultado_planilha": "Auto sem contrato", "erro": "AUTO_SEM_CONTRATO"}
         url_contrato = t.locator("#abrir-contrato").get_attribute("href")
+        if not url_contrato:
+            return {"situacao": "ERRO", "resultado_planilha": "Auto sem contrato", "erro": "AUTO_SEM_CONTRATO"}
         self.abrir(t, url_contrato)
         status = t.locator("#lct-status").inner_text().strip()
         if acao_lct == "LANCAR":
@@ -119,7 +121,7 @@ class ExecutorFaturamento(NavegadorPortal):
         return {"situacao": "PROCESSAR"}
 
     def salvar_pdf(self, auto: str, fatura: str) -> dict:
-        t = self.temp
+        t = self.aba_aberta
         destino = self.cfg.pasta_boletos / f"boleto_{auto}_{fatura}.pdf"
         destino.parent.mkdir(parents=True, exist_ok=True)
         existia = destino.exists()
@@ -137,7 +139,7 @@ class ExecutorFaturamento(NavegadorPortal):
                 "pdf_validado": valido, "arquivo_novo_confirmado": not existia}
 
     def finalizar_boleto(self, auto: str, fatura: str) -> dict:
-        t = self.temp
+        t = self.aba_aberta
         t.click("#finalizar-boleto")
         self.carregou(t)
         if not t.locator("#boleto-finalizado").count():
@@ -163,7 +165,7 @@ class ExecutorFaturamento(NavegadorPortal):
         return {"situacao": "PROCESSAR", "resultado": "ANEXO_OK", "boleto_encontrado": True}
 
     def email(self, auto: str) -> dict:
-        t = self.temp
+        t = self.aba_aberta
         para = t.locator("#EmailPara").input_value()
         if "@" not in para:
             return {"situacao": "ERRO", "resultado_planilha": "Falha no Email | Antes do envio | destinatário inválido"}

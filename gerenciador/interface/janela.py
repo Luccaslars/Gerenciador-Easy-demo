@@ -3,8 +3,17 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut
-from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton, QStackedWidget,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .. import __version__
 from ..automacoes.base import Ficha
@@ -159,7 +168,7 @@ class JanelaPrincipal(QMainWindow):
         return lateral
 
     def _atualizar_lateral(self) -> None:
-        for p, b in zip(self.paginas, self.botoes[1:]):
+        for p, b in zip(self.paginas, self.botoes[1:], strict=False):  # o último botão é Configurações, sem página
             b.definir_ponto("rodando" if p.rodando else "bloqueio" if p.pendencias_desta() else "")
 
     def _ao_mudar(self, _pagina: PaginaAutomacao) -> None:
@@ -262,7 +271,8 @@ class JanelaPrincipal(QMainWindow):
             estado, tom = pagina.fim
             resumo = ""
             if estado != S.INTERROMPIDA:
-                resumo = S.resumo(pagina.contagem.get("Concluída", 0), pagina.erros_da_fila(), pagina.conferir_da_fila())
+                resumo = S.resumo(pagina.contagem.get("Concluída", 0), pagina.erros_da_fila(),
+                                  pagina.conferir_da_fila())
             f.progresso(pagina.feitas, "", pagina.total)
             f.finalizar(estado, tom, resumo)
             self._fim_mostrado = True

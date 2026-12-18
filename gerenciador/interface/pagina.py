@@ -12,9 +12,25 @@ from pathlib import Path
 
 from PySide6.QtCore import QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QBrush, QColor, QFontMetrics, QPainter
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QComboBox, QFileDialog, QFrame, QHBoxLayout,
-                               QHeaderView, QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton,
-                               QStyledItemDelegate, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QButtonGroup,
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QStyledItemDelegate,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..automacoes.base import Ficha
 from ..controlador import Evento
@@ -61,7 +77,7 @@ class SituacaoDelegate(QStyledItemDelegate):
         if index.data(PAPEL_ATIVA):
             painter.fillRect(option.rect, QColor(paleta.LINHA_ATIVA))
         grupo = S.categoria(index.data(PAPEL_STATUS) or texto, self.ja_feito)
-        t = paleta.tom(S.TOM_DA_CATEGORIA.get(grupo, "neutro"))
+        t = paleta.tom(S.TOM_DA_CATEGORIA.get(grupo or "", "neutro"))
         fundo, cor = (paleta.AZUL, paleta.TEXTO_SOBRE_AZUL) if grupo == "andamento" else (t.fundo, t.texto)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -178,18 +194,20 @@ class PaginaAutomacao(QWidget):
         campos.addWidget(self._cartao_campo("aba", "Aba", self.aba), 1)
         for p in f.parametros:
             if p.tipo == "lista":
-                w: QWidget = QComboBox()
-                w.addItems(list(p.opcoes))
-                w.currentIndexChanged.connect(lambda _: self._mudou())
+                lista = QComboBox()
+                lista.addItems(list(p.opcoes))
+                lista.currentIndexChanged.connect(lambda _: self._mudou())
+                w: QWidget = lista
                 campos.addWidget(self._cartao_campo("lista", p.rotulo + " *", w), 2)
             else:
-                w = QLineEdit()
-                w.setVisible(False)
+                caminho = QLineEdit()
+                caminho.setVisible(False)
                 valor = rotulo(p.ajuda or f"Escolha {p.rotulo.lower()}", "suave")
                 valor.setWordWrap(True)
                 b = QPushButton("Escolher")
-                b.clicked.connect(lambda _=False, campo=w: self._escolher_pasta(campo))
-                w.textChanged.connect(lambda txt, v=valor, ajuda=p.ajuda: self._mostrar_pasta(v, txt, ajuda))
+                b.clicked.connect(lambda _=False, campo=caminho: self._escolher_pasta(campo))
+                caminho.textChanged.connect(lambda txt, v=valor, ajuda=p.ajuda: self._mostrar_pasta(v, txt, ajuda))
+                w = caminho
                 campos.addWidget(self._cartao_campo("pasta", p.rotulo + " *", valor, b), 2)
                 self._botoes_pasta.append(b)
             if p.ajuda:
@@ -263,7 +281,9 @@ class PaginaAutomacao(QWidget):
         ql.setContentsMargins(8, 4, 8, 4)
         self.tabela = QTableWidget(0, len(cols))
         self.tabela.setHorizontalHeaderLabels(cols)
-        self.tabela.horizontalHeaderItem(0).setToolTip("Marcar ou desmarcar todas as linhas aptas")
+        cabecalho_caixas = self.tabela.horizontalHeaderItem(0)
+        if cabecalho_caixas is not None:
+            cabecalho_caixas.setToolTip("Marcar ou desmarcar todas as linhas aptas")
         self.tabela.verticalHeader().setVisible(False)
         self.tabela.verticalHeader().setDefaultSectionSize(42)
         self.tabela.setShowGrid(False)
@@ -276,13 +296,14 @@ class PaginaAutomacao(QWidget):
         self.tabela.setItemDelegateForColumn(0, CaixaDelegate(self.tabela))
         self.tabela.setItemDelegateForColumn(self.col_situacao, SituacaoDelegate(f, self.tabela))
         h = self.tabela.horizontalHeader()
-        # Identificadores, dados e Situação nunca são cortados: quem encolhe é o Resultado; sem espaço, rola na horizontal.
+        # Identificadores, dados e Situação nunca são cortados: quem encolhe é o Resultado;
+        # sem espaço, a tabela rola na horizontal.
         h.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         h.setSectionResizeMode(self.col_resultado, QHeaderView.ResizeMode.Stretch)
         h.setMinimumSectionSize(60)
         h.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         h.setSectionsClickable(True)
-        h.sectionClicked.connect(lambda col: col == 0 and self.alternar_todas())
+        h.sectionClicked.connect(lambda col: self.alternar_todas() if col == 0 else None)
         self.tabela.itemChanged.connect(lambda *_: self._mudou())
         ql.addWidget(self.tabela)
         raiz.addWidget(quadro, 1)
@@ -400,7 +421,7 @@ class PaginaAutomacao(QWidget):
             if grupo in ("erros", "conferir"):
                 saida.append(("Erro" if grupo == "erros" else S.ROTULO_A_CONFERIR,
                               S.TOM_DA_CATEGORIA[grupo],  # o mesmo tom da etiqueta na tabela
-                              self.tabela.item(i, col_auto).text(), self.tabela.item(i, self.col_resultado).text()))
+                              self._item(i, col_auto).text(), self._item(i, self.col_resultado).text()))
         return saida
 
     def atualizar_pendencias(self) -> None:
@@ -535,22 +556,29 @@ class PaginaAutomacao(QWidget):
 
     # ---------------------------------------------------------------- tabela
     def _status(self, i: int) -> str:
-        it = self.tabela.item(i, self.col_situacao)
+        it = self._item(i, self.col_situacao)
         return (it.data(PAPEL_STATUS) or it.text()) if it else ""
 
     def _definir_status(self, i: int, status: str) -> None:
-        it = self.tabela.item(i, self.col_situacao)
+        it = self._item(i, self.col_situacao)
         it.setData(PAPEL_STATUS, status)
         it.setText(S.rotulo_da_situacao(status))
 
+    def _item(self, linha: int, coluna: int) -> QTableWidgetItem:
+        """Célula da tabela; toda linha é preenchida inteira em `_preencher`, então a célula sempre existe."""
+        it = self.tabela.item(linha, coluna)
+        if it is None:
+            raise LookupError(f"Célula ({linha}, {coluna}) vazia na tabela")
+        return it
+
     def _aptas(self) -> list[int]:
-        return [i for i in range(self.tabela.rowCount()) if self.tabela.item(i, 0).data(PAPEL_APTA)]
+        return [i for i in range(self.tabela.rowCount()) if self._item(i, 0).data(PAPEL_APTA)]
 
     def _travar_caixas(self, travar: bool) -> None:
         """Durante a fila as caixas ficam travadas; fora dela, só as aptas são marcáveis."""
         sinais = self.tabela.blockSignals(True)
         for i in range(self.tabela.rowCount()):
-            it = self.tabela.item(i, 0)
+            it = self._item(i, 0)
             apta = bool(it.data(PAPEL_APTA))
             it.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled if apta and not travar
                         else Qt.ItemFlag.NoItemFlags)
@@ -572,7 +600,7 @@ class PaginaAutomacao(QWidget):
             if linha is None or linha >= self.tabela.rowCount():
                 continue
             for j in range(self.tabela.columnCount()):
-                it = self.tabela.item(linha, j)
+                it = self._item(linha, j)
                 it.setData(PAPEL_ATIVA, True if ativa else None)
                 it.setBackground(QColor(paleta.LINHA_ATIVA) if ativa else QBrush())
         self.tabela.blockSignals(sinais)
@@ -586,7 +614,7 @@ class PaginaAutomacao(QWidget):
         marcar = not self.selecionadas()
         sinais = self.tabela.blockSignals(True)
         for i in self._aptas():
-            it = self.tabela.item(i, 0)
+            it = self._item(i, 0)
             if it.flags() & Qt.ItemFlag.ItemIsUserCheckable:
                 it.setCheckState(Qt.CheckState.Checked if marcar else Qt.CheckState.Unchecked)
         self.tabela.blockSignals(sinais)
@@ -603,7 +631,7 @@ class PaginaAutomacao(QWidget):
         for i in range(self.tabela.rowCount()):
             ok = S.corresponde(self._filtro, self._status(i), self.ficha.ja_feito)
             if ok and busca:
-                ok = any(busca in self.tabela.item(i, j).text().casefold() for j in cols)
+                ok = any(busca in self._item(i, j).text().casefold() for j in cols)
             self.tabela.setRowHidden(i, not ok)
 
     def focar_busca(self) -> None:
@@ -631,7 +659,7 @@ class PaginaAutomacao(QWidget):
         """Ctrl+O e o botão da planilha: nunca durante a fila."""
         if self.rodando:
             return
-        arq, _ = QFileDialog.getOpenFileName(self, "Planilha", str(Path.cwd()), "Planilhas (*.xlsx)")
+        arq, _filtro = QFileDialog.getOpenFileName(self, "Planilha", str(Path.cwd()), "Planilhas (*.xlsx)")
         if arq:
             self.caminho.setText(arq)
             self.carregar()
@@ -741,9 +769,9 @@ class PaginaAutomacao(QWidget):
         return saida
 
     def selecionadas(self) -> set[int]:
-        return {self.tabela.item(i, 0).data(Qt.ItemDataRole.UserRole) for i in range(self.tabela.rowCount())
-                if self.tabela.item(i, 0).data(PAPEL_APTA)
-                and self.tabela.item(i, 0).checkState() == Qt.CheckState.Checked}
+        return {self._item(i, 0).data(Qt.ItemDataRole.UserRole) for i in range(self.tabela.rowCount())
+                if self._item(i, 0).data(PAPEL_APTA)
+                and self._item(i, 0).checkState() == Qt.CheckState.Checked}
 
     def iniciar(self, *_) -> None:
         if self.rodando or self.outra_rodando:
@@ -833,7 +861,7 @@ class PaginaAutomacao(QWidget):
         # as linhas que rodaram deixam de ser aptas; as aptas que sobraram continuam marcáveis, desmarcadas
         sinais = self.tabela.blockSignals(True)
         for i in range(self.tabela.rowCount()):
-            it = self.tabela.item(i, 0)
+            it = self._item(i, 0)
             if not self._status(i).startswith("Pronta para"):
                 it.setData(PAPEL_APTA, False)
             it.setCheckState(Qt.CheckState.Unchecked)
@@ -860,7 +888,7 @@ class PaginaAutomacao(QWidget):
                 self._definir_status(i, S.EM_ANDAMENTO.get(self.ficha.chave, "Processando…"))
                 self.tabela.blockSignals(sinais)
                 self._marcar_ativa(i)
-                self.tabela.scrollToItem(self.tabela.item(i, 0))
+                self.tabela.scrollToItem(self._item(i, 0))
         elif e.tipo == "etapa":
             self.agora, self.etapa_atual = d["auto"], S.nome_etapa(d["etapa"])
         elif e.tipo == "linha_fim":
@@ -869,7 +897,7 @@ class PaginaAutomacao(QWidget):
                 self._marcar_ativa(None)
                 sinais = self.tabela.blockSignals(True)
                 self._definir_status(i, d["status"])
-                res = self.tabela.item(i, self.col_resultado)
+                res = self._item(i, self.col_resultado)
                 res.setText(S.mensagem_legivel(d["resultado"] or ""))
                 res.setToolTip(res.text())
                 self.tabela.blockSignals(sinais)

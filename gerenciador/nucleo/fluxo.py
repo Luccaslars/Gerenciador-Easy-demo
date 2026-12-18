@@ -21,8 +21,9 @@ Princípio de segurança: a sequência NÃO repete ações. Três desfechos para
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True)
@@ -44,7 +45,8 @@ class Executor(Protocol):
 
 class Destino(Protocol):
     def conferir(self, item: ItemFila) -> bool: ...
-    def registrar(self, item: ItemFila, resultado: str, situacao: str, etapas: tuple[str, ...]) -> ConfirmacaoResultado: ...
+    def registrar(self, item: ItemFila, resultado: str, situacao: str,
+                  etapas: tuple[str, ...]) -> ConfirmacaoResultado: ...
 
 
 @dataclass(frozen=True)
@@ -108,7 +110,8 @@ class FluxoBase:
 
     def mensagem_interrupcao(self, etapa: str, dados: dict) -> str:
         """Texto da linha quando uma etapa pede conferência sem estado incerto."""
-        return f"Conferir no sistema antes de repetir | etapa {etapa} | {dados.get('resultado_planilha') or ''}".rstrip(" |")
+        detalhe = dados.get("resultado_planilha") or ""
+        return f"Conferir no sistema antes de repetir | etapa {etapa} | {detalhe}".rstrip(" |")
 
     def mensagem_depois_do_efeito(self, ctx: dict, mensagem: str) -> str:
         return f"{mensagem} | {ctx.get('efeito', 'ação')} feita; conferir e concluir manualmente"
@@ -184,10 +187,10 @@ class FluxoBase:
             registrado = confirmacao.linha == item.linha and confirmacao.confirmado is True
         except Exception:
             registrado = False
-        base = dict(linha=item.linha, auto=item.auto, situacao=situacao, resultado_planilha=resultado,
-                    etapa_erro=etapa_erro, info=self.info(ctx))
+        info = self.info(ctx)
         if not registrado:
-            return ResultadoLinha(**base, etapas=tuple(etapas), resultado_registrado=False,
+            return ResultadoLinha(item.linha, item.auto, situacao, resultado, etapa_erro=etapa_erro, info=info,
+                                  etapas=tuple(etapas), resultado_registrado=False,
                                   interromper_lote=True, motivo_interrupcao="RESULTADO_NAO_REGISTRADO")
 
         recuperado = None
@@ -204,7 +207,8 @@ class FluxoBase:
                 recuperado = False
             if not recuperado:
                 parar, motivo = True, motivo or "RECUPERACAO_NAO_CONFIRMADA"
-        return ResultadoLinha(**base, etapas=tuple(etapas), resultado_registrado=True,
+        return ResultadoLinha(item.linha, item.auto, situacao, resultado, etapa_erro=etapa_erro, info=info,
+                              etapas=tuple(etapas), resultado_registrado=True,
                               interromper_lote=parar, motivo_interrupcao=motivo if parar else "",
                               recuperacao_confirmada=recuperado)
 

@@ -157,13 +157,18 @@ def item_lista(esquerda: QWidget, direita: QWidget | None = None, primeiro: bool
     return q
 
 
-def dois_textos(titulo: str, sub: str, nome_titulo: str = "valor-campo") -> QWidget:
-    w = QWidget()
-    lay = QVBoxLayout(w)
-    lay.setContentsMargins(0, 0, 0, 0)
-    lay.setSpacing(2)
-    t, s = rotulo(titulo, nome_titulo), rotulo(sub, "suave", True)
-    lay.addWidget(t)
-    lay.addWidget(s)
-    w.titulo, w.sub = t, s  # type: ignore[attr-defined]
-    return w
+class DoisTextos(QWidget):
+    """Título com um texto suave embaixo; `titulo` e `sub` ficam acessíveis para ajustes de estilo."""
+
+    def __init__(self, titulo: str, sub: str, nome_titulo: str = "valor-campo") -> None:
+        super().__init__()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        self.titulo, self.sub = rotulo(titulo, nome_titulo), rotulo(sub, "suave", True)
+        lay.addWidget(self.titulo)
+        lay.addWidget(self.sub)
+
+
+def dois_textos(titulo: str, sub: str, nome_titulo: str = "valor-campo") -> DoisTextos:
+    return DoisTextos(titulo, sub, nome_titulo)

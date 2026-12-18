@@ -30,7 +30,7 @@ class ExecutorDespesa(NavegadorPortal):
         """Número da despesa lido SÓ no link da linha exata do Auto (nunca o único link da página)."""
         if g.situacao != "OK":
             return ""
-        cel = g.linha.linha.locator("td").nth(g.colunas["DESPESA"]).locator("a.imprimir-despesa")
+        cel = g.unica.linha.locator("td").nth(g.colunas["DESPESA"]).locator("a.imprimir-despesa")
         href = cel.get_attribute("href") if cel.count() == 1 else ""
         m = RE_NUMERO.search(href or "")
         return m.group(1) if m else ""
@@ -40,7 +40,7 @@ class ExecutorDespesa(NavegadorPortal):
         if g.situacao != "OK":
             return {"situacao": g.situacao, "erro": g.erro}
         numero = self._numero(g)
-        if numero or g.linha["DESPESA"]:
+        if numero or g.unica["DESPESA"]:
             return {"situacao": "JA_LANCADA", "numero": numero}
         return {"situacao": "PROCESSAR"}
 
@@ -51,7 +51,7 @@ class ExecutorDespesa(NavegadorPortal):
         return {"situacao": "PROCESSAR"}
 
     def preencher(self, auto: str, fornecedor: str, vencimento: str, liquido: str) -> dict:
-        t = self.temp
+        t = self.aba_aberta
         t.get_by_label("Sim", exact=True).check()   # pelo rótulo, nunca pela posição
         t.select_option("#empresa", EMPRESA)
         t.select_option("#fornecedor", fornecedor)
@@ -65,7 +65,7 @@ class ExecutorDespesa(NavegadorPortal):
 
     def alterar(self, auto: str, vencimento: str) -> dict:
         """Ponto sem volta. Só o "Confirma Alteração?" exato recebe OK; qualquer outro popup é cancelado."""
-        t = self.temp
+        t = self.aba_aberta
         if t.locator("#alterar").count() != 1:
             return {"situacao": "ERRO", "resultado_planilha": "Botão Alterar não encontrado"}
         with self.dialogos(confirma=CONFIRMA) as d:
@@ -94,20 +94,23 @@ class ExecutorDespesa(NavegadorPortal):
         return {"situacao": "PROCESSAR", "enviado": True}
 
     def confirmar(self, auto: str) -> dict:
-        t = self.temp
+        t = self.aba_aberta
         if "/multas" not in t.url or t.locator("#erro-503").count():
             self.abrir(t, f"/multas?auto={auto}")   # reabrir a grade é só leitura
         if t.locator(".mensagem-erro").count():
             return {"situacao": "ERRO", "resultado": "RECUSA_INDETERMINADA",
-                    "resultado_planilha": "Sistema recusou depois do envio | " + t.locator(".mensagem-erro").first.inner_text()}
+                    "resultado_planilha": "Sistema recusou depois do envio | "
+                                          + t.locator(".mensagem-erro").first.inner_text()}
         g = self.ler_grade(auto, t)
         if g.situacao != "OK":
-            return {"situacao": "ERRO", "resultado": "PESQUISA_INCONCLUSIVA", "resultado_planilha": "Linha do Auto não lida"}
+            return {"situacao": "ERRO", "resultado": "PESQUISA_INCONCLUSIVA",
+                    "resultado_planilha": "Linha do Auto não lida"}
         return {"situacao": "PROCESSAR", "numero": self._numero(g)}
 
     def reconferir(self, auto: str) -> dict:
         time.sleep(self.cfg.espera_reconferir_s)
         g = self.pesquisar_grade(auto)
         if g.situacao != "OK":
-            return {"situacao": "ERRO", "resultado": "PESQUISA_INCONCLUSIVA", "resultado_planilha": "Pesquisa sem resultado claro"}
+            return {"situacao": "ERRO", "resultado": "PESQUISA_INCONCLUSIVA",
+                    "resultado_planilha": "Pesquisa sem resultado claro"}
         return {"situacao": "PROCESSAR", "numero": self._numero(g)}

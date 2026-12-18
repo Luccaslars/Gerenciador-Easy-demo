@@ -154,7 +154,7 @@ def gerar_exemplo(pasta: Path, incerto: bool = False) -> tuple[Path, dict[str, s
         ws.append(list(linha))
         ws.cell(row=ws.max_row, column=5).number_format = "DD/MM/YYYY"
         ws.cell(row=ws.max_row, column=6).number_format = "HH:MM"
-    for col, largura in zip("ABCDEFGH", (10, 12, 22, 24, 16, 16, 20, 16)):
+    for col, largura in zip("ABCDEFGH", (10, 12, 22, 24, 16, 16, 20, 16), strict=True):
         ws.column_dimensions[col].width = largura
     wb.save(destino)
     return destino, {"pasta_aits": str(aits)}

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import time
-from typing import Callable
+from collections.abc import Callable
 
 from playwright.sync_api import Page, Playwright
 from playwright.sync_api import TimeoutError as PWTimeout
@@ -42,11 +42,11 @@ class ExecutorCadastro(NavegadorPortal):
             return {"situacao": "MULTA_CANCELADA"}
         if g.situacao != "OK":
             return {"situacao": "VERIFICAR", "resultado_planilha": "Conferir Originária"}
-        if g.linha.linha.locator(".nic-gerada").count():
+        if g.unica.linha.locator(".nic-gerada").count():
             return {"situacao": "VERIFICAR", "resultado_planilha": "Originária com NIC"}
-        if g.linha.linha.locator("a.gerar-nic").count() != 1:
+        if g.unica.linha.locator("a.gerar-nic").count() != 1:
             return {"situacao": "VERIFICAR", "resultado_planilha": "Conferir Originária"}
-        return {"situacao": "PROCESSAR", "id_origem": g.linha.id, "placa_origem": g.linha["PLACA"]}
+        return {"situacao": "PROCESSAR", "id_origem": g.unica.id, "placa_origem": g.unica["PLACA"]}
 
     # ------------------------------------------------------------------ telas
     def abrir_inclusao(self) -> dict:
@@ -89,7 +89,7 @@ class ExecutorCadastro(NavegadorPortal):
 
     def preencher(self, auto: str, enquadramento: str, orgao: str, nic: bool = False, data: str = "", hora: str = "",
                   placa: str = "", valor: str = "") -> dict:
-        t = self.temp
+        t = self.aba_aberta
         with self.dialogos() as d:   # nenhum popup recebe OK aqui
             if nic:
                 self._campo(t, "#auto", auto)   # o sistema traz o AIT da originária: escreve por cima
@@ -120,7 +120,7 @@ class ExecutorCadastro(NavegadorPortal):
         return {"situacao": "PROCESSAR"}
 
     def anexar(self, caminho: str) -> dict:
-        t = self.temp
+        t = self.aba_aberta
         try:
             t.set_input_files("#notificacao", caminho)
             ok = t.evaluate("document.querySelector('#notificacao').files.length") == 1
@@ -130,7 +130,7 @@ class ExecutorCadastro(NavegadorPortal):
 
     def incluir(self, auto: str) -> dict:
         """ÚNICO passo com efeito. Relê o Auto imediatamente antes; só o "Confirma Inclusão?" exato recebe OK."""
-        t = self.temp
+        t = self.aba_aberta
         if t.input_value("#auto") != auto or t.locator("#incluir").count() != 1:
             return {"situacao": "ERRO", "resultado_planilha": "Formulário mudou antes do Incluir"}
         with self.dialogos(confirma=CONFIRMA) as d:
@@ -151,7 +151,7 @@ class ExecutorCadastro(NavegadorPortal):
         Recusa do sistema depois do Incluir é ERRO conhecido (o fluxo transforma em Verificar,
         porque o ponto sem volta já passou). Grade sem a linha exata é estado incerto.
         """
-        t = self.temp
+        t = self.aba_aberta
         if t is None or t.is_closed():
             t = self.aba_temp(f"/multas?auto={auto}")
         erros = t.locator(".mensagem-erro")
@@ -163,7 +163,7 @@ class ExecutorCadastro(NavegadorPortal):
                 return {"situacao": "ERRO", "resultado": "CADASTRO_INDETERMINADO",
                         "resultado_planilha": "Cadastro não confirmado | sessão perdida; conferir no sistema"}
         g = self.ler_grade(auto, t)
-        if g.situacao != "OK" or g.linha["PLACA"] != placa:
+        if g.situacao != "OK" or g.unica["PLACA"] != placa:
             return {"situacao": "ERRO", "resultado": "CADASTRO_INDETERMINADO",
                     "resultado_planilha": "Cadastro não confirmado | conferir no sistema se a multa foi incluída"}
         self.fechar_temp()

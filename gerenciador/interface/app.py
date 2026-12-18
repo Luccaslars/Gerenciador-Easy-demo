@@ -32,7 +32,8 @@ def criar_janela(cfg: Config, fichas: list[Ficha] | None = None):
     from .estilo import FOLHA
     from .icones import icone_app
     from .janela import JanelaPrincipal
-    app = QApplication.instance() or QApplication(sys.argv[:1])
+    instancia = QApplication.instance()
+    app = instancia if isinstance(instancia, QApplication) else QApplication(sys.argv[:1])
     app.setStyleSheet(FOLHA)
     app.setWindowIcon(icone_app())
     return JanelaPrincipal(fichas if fichas is not None else fichas_disponiveis(), cfg)
@@ -42,7 +43,8 @@ def abrir(pasta_saida: Path, porta: int = 5050) -> int:
     from PySide6.QtWidgets import QApplication
 
     from ..cli import subir_portal
-    app = QApplication.instance() or QApplication(sys.argv[:1])
+    instancia = QApplication.instance()
+    app = instancia if isinstance(instancia, QApplication) else QApplication(sys.argv[:1])
     cfg = Config(pasta_saida=Path(pasta_saida))
     cfg.url_portal = subir_portal(porta, 0.0, None)
     janela = criar_janela(cfg)

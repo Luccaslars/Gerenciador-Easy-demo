@@ -6,7 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import QThread, Signal
 
 from ..automacoes.base import Ficha
-from ..controlador import Controle, Evento, FilaBloqueada, executar
+from ..controlador import Controle, FilaBloqueada, executar
 from ..nucleo.config import Config
 
 

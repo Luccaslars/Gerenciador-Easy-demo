@@ -11,9 +11,10 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from .automacoes.base import Ficha
 from .nucleo import logs
@@ -168,7 +169,8 @@ def executar(ficha: Ficha, planilha_entrada: Path, cfg: Config, *, parametros: d
 
         if lote.interrompido:
             nivel = logging.INFO if lote.motivo == "PARADA_SOLICITADA" else logging.ERROR
-            log.log(nivel, f"Fila interrompida: {lote.motivo}. {lote.detalhe}".strip(), extra={"automacao": ficha.chave})
+            log.log(nivel, f"Fila interrompida: {lote.motivo}. {lote.detalhe}".strip(),
+                    extra={"automacao": ficha.chave})
         try:
             planilha.gravar_resumo(f"Gerenciador Easy (demo) · {ficha.nome}", lote.motivo)
         except Exception:  # noqa: BLE001 - o resumo é um extra: a cópia já está gravada

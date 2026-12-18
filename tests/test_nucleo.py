@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import pytest
+from conftest import DestinoFalso, ExecutorFalso
 from openpyxl import Workbook, load_workbook
 
-from conftest import DestinoFalso, ExecutorFalso
 from gerenciador.automacoes import catalogo, obter
 from gerenciador.automacoes.base import Ficha, Parametro, status_comuns
 from gerenciador.automacoes.faturamento.ficha import FICHA as FATURAMENTO

@@ -16,7 +16,8 @@ from .componentes import Selo, cartao, dois_textos, item_lista, rotulo, teclas
 from .util import abrir_pasta
 
 README = Path(__file__).resolve().parents[2] / "README.md"
-ATALHOS = (("Pausar ou continuar a fila", ("Ctrl", "Alt", "P")), ("Abrir planilha (na tela da automação)", ("Ctrl", "O")),
+ATALHOS = (("Pausar ou continuar a fila", ("Ctrl", "Alt", "P")),
+           ("Abrir planilha (na tela da automação)", ("Ctrl", "O")),
            ("Buscar na tabela (na tela da automação)", ("Ctrl", "F")), ("Abrir esta página", ("F1",)))
 SEGURANCA = (("Planilha original", "Nunca é alterada"), ("Pausar e Parar", "Só entre um registro e outro"),
              ("Pendência", "Bloqueia a próxima fila até conferir"),

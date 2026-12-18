@@ -7,9 +7,9 @@ import pytest
 
 pytest.importorskip("playwright")
 
+from conftest import subir_portal  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
 
-from conftest import subir_portal  # noqa: E402
 from gerenciador.automacoes import obter  # noqa: E402
 from gerenciador.controlador import Controle, FilaBloqueada, executar  # noqa: E402
 from gerenciador.nucleo.config import Config  # noqa: E402

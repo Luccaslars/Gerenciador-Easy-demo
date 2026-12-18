@@ -2,8 +2,8 @@
 from datetime import date
 
 import pytest
-
 from conftest import OK, DestinoFalso, ExecutorFalso
+
 from gerenciador.automacoes.despesa.ficha import validar
 from gerenciador.automacoes.despesa.fluxo import FluxoDespesa
 from gerenciador.nucleo.fluxo import ItemFila

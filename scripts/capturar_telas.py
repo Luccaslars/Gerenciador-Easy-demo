@@ -42,7 +42,8 @@ def capturar_interface() -> None:
     """Páginas das automações, Visão Geral e widget flutuante (compacto e expandido), com dados fictícios."""
     import os
     import tempfile
-    os.environ.setdefault("QT_SCALE_FACTOR", "1.5")   # em máquina sem tela, defina QT_QPA_PLATFORM=offscreen (fontes ruins)
+    # em máquina sem tela, defina QT_QPA_PLATFORM=offscreen (as fontes ficam piores)
+    os.environ.setdefault("QT_SCALE_FACTOR", "1.5")
     from PySide6.QtWidgets import QApplication
 
     from gerenciador.cli import subir_portal

@@ -21,13 +21,24 @@ from __future__ import annotations
 import os
 import random
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from functools import wraps
 
 from flask import Flask, abort, redirect, render_template, request, session, url_for
 
-from .dados import (BANCOS, CLIENTES, EMPRESAS_DESPESA, ENQUADRAMENTOS, FILIAIS_EMISSAO, FILIAIS_FINANCEIRAS,
-                    FORNECEDORES, FROTA, ITENS_AVULSO, ORGAOS, estado_inicial)
+from .dados import (
+    BANCOS,
+    CLIENTES,
+    EMPRESAS_DESPESA,
+    ENQUADRAMENTOS,
+    FILIAIS_EMISSAO,
+    FILIAIS_FINANCEIRAS,
+    FORNECEDORES,
+    FROTA,
+    ITENS_AVULSO,
+    ORGAOS,
+    estado_inicial,
+)
 
 USUARIO = os.getenv("PORTAL_USUARIO", "demo")
 SENHA = os.getenv("PORTAL_SENHA", "demo123")
@@ -37,8 +48,12 @@ def criar_app(instabilidade: float | None = None, chance_popup: float | None = N
     app = Flask(__name__)
     app.secret_key = "chave-somente-para-demo"
     app.config["DB"] = estado_inicial()
-    app.config["INSTABILIDADE"] = float(os.getenv("PORTAL_INSTABILIDADE", "0.08")) if instabilidade is None else instabilidade
-    app.config["CHANCE_POPUP"] = float(os.getenv("PORTAL_CHANCE_POPUP", "0.35")) if chance_popup is None else chance_popup
+    if instabilidade is None:
+        instabilidade = float(os.getenv("PORTAL_INSTABILIDADE", "0.08"))
+    if chance_popup is None:
+        chance_popup = float(os.getenv("PORTAL_CHANCE_POPUP", "0.35"))
+    app.config["INSTABILIDADE"] = instabilidade
+    app.config["CHANCE_POPUP"] = chance_popup
     rnd = random.Random(seed)
 
     def db() -> dict:
@@ -161,7 +176,8 @@ def criar_app(instabilidade: float | None = None, chance_popup: float | None = N
 
     def ler_notificacao() -> str | None:
         arquivo = request.files.get("notificacao")
-        if arquivo and arquivo.filename and arquivo.filename.lower().endswith(".pdf") and arquivo.read().startswith(b"%PDF"):
+        nome = arquivo.filename if arquivo else ""
+        if arquivo and nome and nome.lower().endswith(".pdf") and arquivo.read().startswith(b"%PDF"):
             return arquivo.filename
         return None
 
@@ -170,7 +186,8 @@ def criar_app(instabilidade: float | None = None, chance_popup: float | None = N
     def incluir_multa():
         erros: list[str] = []
         if request.method == "POST":
-            f = {k: (request.form.get(k) or "").strip() for k in ("data", "hora", "orgao", "auto", "enquadramento", "placa")}
+            campos = ("data", "hora", "orgao", "auto", "enquadramento", "placa")
+            f = {k: (request.form.get(k) or "").strip() for k in campos}
             f["auto"], f["placa"] = f["auto"].upper(), f["placa"].upper()
             if not all(f.values()):
                 erros.append("Preencha todos os campos obrigatórios.")
@@ -220,7 +237,8 @@ def criar_app(instabilidade: float | None = None, chance_popup: float | None = N
             f = request.form
             if m["despesa"]:
                 erros.append("Despesa já lançada.")
-            elif f.get("tem_despesa") != "S" or not all(f.get(k) for k in ("empresa", "fornecedor", "vencimento", "liquido")):
+            elif f.get("tem_despesa") != "S" or not all(
+                    f.get(k) for k in ("empresa", "fornecedor", "vencimento", "liquido")):
                 erros.append("Preencha a despesa.")
             elif not m["orgao"]:
                 erros.append("Órgão autuador ausente.")
@@ -355,7 +373,8 @@ def criar_app(instabilidade: float | None = None, chance_popup: float | None = N
         arquivo = request.files.get("arquivo")
         if not f or not f["boleto_finalizado"]:
             msg = "Não há boleto finalizado para este Auto."
-        elif not arquivo or not arquivo.filename.lower().endswith(".pdf") or not arquivo.read().startswith(b"%PDF"):
+        elif (not arquivo or not (arquivo.filename or "").lower().endswith(".pdf")
+              or not arquivo.read().startswith(b"%PDF")):
             msg = "Envie o boleto em PDF."
         else:
             m["anexo"] = arquivo.filename

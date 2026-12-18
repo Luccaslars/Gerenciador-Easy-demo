@@ -74,7 +74,7 @@ def gerar_exemplo(pasta: Path, incerto: bool = False) -> tuple[Path, dict[str, s
         linhas.insert(4, LINHA_INCERTA)  # no meio da fila, para mostrar a interrupção
     for linha in linhas:
         ws.append(list(linha))
-    for col, largura in zip("ABCD", (12, 10, 9, 32)):
+    for col, largura in zip("ABCD", (12, 10, 9, 32), strict=True):
         ws.column_dimensions[col].width = largura
     wb.save(destino)
     return destino, {}

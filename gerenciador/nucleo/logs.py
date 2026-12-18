@@ -29,7 +29,8 @@ class FormatoConsole(logging.Formatter):
         prefixo = f"[{getattr(record, 'ait', '-'):>9}]"
         etapa = getattr(record, "etapa", "")
         etapa = f" {etapa:<22}" if etapa else ""
-        return f"{datetime.fromtimestamp(record.created):%H:%M:%S} {record.levelname:<7} {prefixo}{etapa} {record.getMessage()}"
+        hora = datetime.fromtimestamp(record.created)
+        return f"{hora:%H:%M:%S} {record.levelname:<7} {prefixo}{etapa} {record.getMessage()}"
 
 
 def configurar(pasta: Path, console: bool = True) -> tuple[logging.Logger, Path]:

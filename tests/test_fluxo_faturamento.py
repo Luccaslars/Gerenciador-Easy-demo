@@ -1,7 +1,7 @@
 """Fluxo do Faturamento com executor e destino falsos (sem navegador)."""
 import pytest
-
 from conftest import OK, PRONTO, DestinoFalso, ExecutorFalso
+
 from gerenciador.automacoes.faturamento.fluxo import FluxoFaturamento
 from gerenciador.automacoes.faturamento.regras import classificar_faturamento
 from gerenciador.nucleo.fluxo import ItemFila

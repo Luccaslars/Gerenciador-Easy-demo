@@ -90,7 +90,7 @@ def gerar_exemplo(pasta: Path, incerto: bool = False) -> tuple[Path, dict[str, s
     for ait, placa, valor, venc in LINHAS_EXEMPLO:
         ws.append([ait, placa, valor, venc, None])
         ws.cell(row=ws.max_row, column=4).number_format = "DD/MM/YYYY"
-    for col, largura in zip("ABCDE", (14, 10, 12, 18, 12)):
+    for col, largura in zip("ABCDE", (14, 10, 12, 18, 12), strict=True):
         ws.column_dimensions[col].width = largura
     wb.save(destino)
     return destino, {"fornecedor": FORNECEDORES[0]}

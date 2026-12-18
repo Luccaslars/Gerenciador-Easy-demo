@@ -214,7 +214,8 @@ def test_fila_rodando_destaca_linha_trava_caixas_e_atualiza_flutuante(janela):
     assert "A1 · Pesquisando o Auto" in p.faixa.text() and "PESQUISA" not in p.faixa.text()
     assert f.texto_estado() == "Executando" and f.detalhe.texto() == "A1 · Pesquisando o Auto"
     p._ao_evento(Evento("linha_fim", {"auto": "A1", "linha": linhas[0], "status": "Verificar",
-                                      "resultado": "Faturamento Manual", "situacao": "VERIFICAR", "interromper": False}))
+                                      "resultado": "Faturamento Manual", "situacao": "VERIFICAR",
+                                      "interromper": False}))
     assert p.linha_ativa() is None and p.tabela.item(i, p.col_situacao).text() == "A conferir"
     # A conferir não é Erro: conta à parte na tela, no widget e na pílula
     assert p.n_conferir.numero.text() == "1" and f._numeros["conferir"].text() == "1"
@@ -330,7 +331,8 @@ def test_visao_geral_cartoes_atencao_e_execucoes_recentes(janela):
     p.usar_exemplo()
     linhas = comecar(janela, p)
     p._ao_evento(Evento("linha_inicio", {"auto": "A9", "linha": linhas[0], "indice": 1}))
-    p._ao_evento(Evento("linha_fim", {"auto": "A9", "linha": linhas[0], "status": "Erro", "resultado": "Erro ao preencher",
+    p._ao_evento(Evento("linha_fim", {"auto": "A9", "linha": linhas[0], "status": "Erro",
+                                      "resultado": "Erro ao preencher",
                                       "situacao": "ERRO", "interromper": False}))
     janela.ir_para(0)
     cartao = next(c for c in v.cartoes if c.pagina is p)
@@ -378,7 +380,8 @@ def test_fila_real_pela_interface_nao_altera_a_planilha_original(janela, qapp, p
     assert p.saida and p.saida != p.caminho.text() and p.b_salvar.isVisibleTo(p)
     assert p.tabela.horizontalHeaderItem(0).text() == ("Todas" if p._aptas() else "")
     f = janela.flutuante
-    assert f.texto_estado() == "Fila concluída" and re.fullmatch(r"\d+ concluídas? · \d+ erros?( · \d+ a conferir)?", f.detalhe.texto())
+    assert f.texto_estado() == "Fila concluída"
+    assert re.fullmatch(r"\d+ concluídas? · \d+ erros?( · \d+ a conferir)?", f.detalhe.texto())
     for texto in (p.faixa.text(), f.texto_estado(), *[p.tabela.item(i, p.col_resultado).text()
                                                       for i in range(p.tabela.rowCount())]):
         assert not re.search(r"\b[A-Z]+_[A-Z_]+\b", texto), texto   # nada de código interno cru na tela

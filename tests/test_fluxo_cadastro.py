@@ -2,8 +2,8 @@
 from datetime import date, time
 
 import pytest
-
 from conftest import OK, DestinoFalso, ExecutorFalso
+
 from gerenciador.automacoes.cadastro.ficha import FICHA, validar
 from gerenciador.automacoes.cadastro.fluxo import FluxoCadastro, procurar_notificacoes
 from gerenciador.nucleo.fluxo import ItemFila
@@ -88,7 +88,8 @@ def test_pesquisa_encerra_sem_cadastrar(tmp_path, pesquisa, esperado):
 
 @pytest.mark.parametrize("erro", ["Falta Órgão Autuador", "Verificar Placa"])
 def test_erros_de_preenchimento_sao_repetiveis(tmp_path, erro):
-    ex = Executor(PREENCHER=lambda p: {"situacao": "ERRO", "resultado_planilha": erro} if p["auto"] == "AUTO-0205" else OK)
+    ex = Executor(PREENCHER=lambda p: {"situacao": "ERRO", "resultado_planilha": erro}
+                  if p["auto"] == "AUTO-0205" else OK)
     lote, dest = rodar(ex, tmp_path, ItemFila(3, "AUTO-0205", COMUM), ItemFila(4, "AUTO-0201", COMUM))
     assert dest.gravados[0][1:] == ("ERRO", erro) and dest.gravados[1][1] == "PROCESSAR"
     assert ex.chamadas.count("INCLUIR") == 1 and not lote.interrompido

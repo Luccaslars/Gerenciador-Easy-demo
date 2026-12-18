@@ -6,9 +6,10 @@ vira Status, a sua sequência de etapas (fluxo) e quem executa as etapas no sist
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from ..nucleo.fluxo import FluxoBase
 from ..nucleo.planilha import PerfilPlanilha

@@ -9,8 +9,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
 from . import icones, paleta
 from .componentes import RotuloEncurtado, Selo
@@ -104,8 +103,8 @@ class Flutuante(QWidget):
         for w in (self.icone, self.titulo, self.andamento, self.selo):
             cab.addWidget(w)
         cab.addStretch(1)
-        for w in (self.i_pausa, self.i_parar, self.i_expandir, self.i_fechar):
-            cab.addWidget(w)
+        for botao in (self.i_pausa, self.i_parar, self.i_expandir, self.i_fechar):
+            cab.addWidget(botao)
         lay.addLayout(cab)
 
         self.barra = QProgressBar()

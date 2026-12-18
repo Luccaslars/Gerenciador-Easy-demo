@@ -70,7 +70,8 @@ def mensagem_legivel(mensagem: str) -> str:
     texto = str(mensagem or "")
     if _CODIGO.fullmatch(texto.strip()):
         return texto_legivel(texto)
-    return re.sub(r"(?<=: )([A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+)(?=\.?$)", lambda m: texto_legivel(m.group(1)), texto)
+    return re.sub(r"(?<=: )([A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+)(?=\.?$)",
+                  lambda m: texto_legivel(m.group(1)), texto)
 
 
 def nome_etapa(etapa: str) -> str:

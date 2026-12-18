@@ -65,7 +65,7 @@ def execucoes(cfg: Config, limite: int = 5) -> list[dict]:
 
 def quando(inicio: datetime, fim: datetime, hoje: datetime | None = None) -> str:
     """"Hoje, 20:44 a 21:04", "Ontem, ..." ou "13/12, ..."."""
-    hoje = (hoje or datetime.now()).date()
-    dias = (hoje - inicio.date()).days
+    dia_de_hoje = (hoje or datetime.now()).date()
+    dias = (dia_de_hoje - inicio.date()).days
     dia = "Hoje" if dias == 0 else "Ontem" if dias == 1 else f"{inicio:%d/%m}"
     return f"{dia}, {inicio:%H:%M} a {fim:%H:%M}"

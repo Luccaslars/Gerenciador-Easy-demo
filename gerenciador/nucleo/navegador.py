@@ -14,10 +14,11 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any
 
 from playwright.sync_api import Browser, BrowserContext, Dialog, Locator, Page, Playwright
 from playwright.sync_api import TimeoutError as PWTimeout
@@ -51,6 +52,13 @@ class PesquisaGrade:
     total: int = 0
     erro: str = ""
     colunas: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def unica(self) -> LinhaGrade:
+        """A linha encontrada. Só existe com situação OK: o executor confere a situação antes de ler a linha."""
+        if self.linha is None:
+            raise RuntimeError(f"Pesquisa sem linha única ({self.situacao})")
+        return self.linha
 
 
 @dataclass
@@ -128,6 +136,13 @@ class NavegadorPortal:
         if self.temp is None or self.temp.is_closed():
             self.temp = self.context.new_page()
         self.abrir(self.temp, caminho)
+        return self.temp
+
+    @property
+    def aba_aberta(self) -> Page:
+        """A aba de trabalho aberta por `aba_temp`; usar antes de abrir é erro de programação."""
+        if self.temp is None or self.temp.is_closed():
+            raise RuntimeError("A aba de trabalho não está aberta")
         return self.temp
 
     def fechar_temp(self) -> None:

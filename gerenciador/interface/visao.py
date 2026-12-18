@@ -16,13 +16,15 @@ LIMITE_ATENCAO = 6
 def _limpar(lay: QLayout) -> None:
     while lay.count():
         item = lay.takeAt(0)
-        if item.widget():
-            w = item.widget()
+        if item is None:
+            break
+        w, sub_layout = item.widget(), item.layout()
+        if w is not None:
             w.hide()
             w.setParent(None)
             w.deleteLater()
-        elif item.layout():
-            _limpar(item.layout())
+        elif sub_layout is not None:
+            _limpar(sub_layout)
 
 
 class CartaoAutomacao(QWidget):
@@ -102,7 +104,8 @@ class CartaoAutomacao(QWidget):
             extra = "Bloqueio: " + ", ".join(f"{auto} ({S.texto_legivel(e).lower()})"
                                              for _, auto, e, _ in p.pendencias_desta()[:2])
         elif p.rodando:
-            extra = " · ".join(x for x in (f"Agora: {p.agora}" if p.agora else "Preparando a fila…", p.etapa_atual) if x)
+            agora = f"Agora: {p.agora}" if p.agora else "Preparando a fila…"
+            extra = " · ".join(x for x in (agora, p.etapa_atual) if x)
         else:
             extra = " · ".join(f"{q.rotulo}: {v}" for q in p.ficha.parametros if q.tipo == "lista"
                                for v in [p.parametros().get(q.chave, "")] if v)
