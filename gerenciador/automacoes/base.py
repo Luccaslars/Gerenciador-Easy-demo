@@ -48,6 +48,9 @@ class Ficha:
     #: tempo de um item feito à mão, medido no setor (cadastro 2 min 30 s, despesa 2 min, fatura 4 min 30 s);
     #: None usa o valor geral da Config
     minutos_manuais: float | None = None
+    #: tempo de um item feito pela automação, medido no setor (cadastro e despesa 25 s, fatura 1 min);
+    #: o tempo economizado é a diferença entre os dois, como na apresentação do setor
+    minutos_automacao: float = 0.0
 
     def status(self) -> dict[str, str]:
         return {**status_comuns(self.ja_feito), **self.status_da_situacao}

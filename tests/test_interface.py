@@ -400,3 +400,10 @@ def test_texto_da_celula_e_resumo_separam_erro_de_a_conferir():
     assert S.contagem_da_pilula("erros", 4, cont) == 1 and S.contagem_da_pilula("conferir", 4, cont) == 2
     assert S.corresponde("erros", "Erro", "") and not S.corresponde("erros", "Verificar", "")
     assert S.TOM_DA_CATEGORIA["conferir"] != S.TOM_DA_CATEGORIA["erros"]
+
+
+def test_tempo_economizado_desconta_o_tempo_da_automacao():
+    # como na apresentação do setor: fatura 4 min 30 s à mão e 1 min na automação = 3,5 min por fatura
+    r = Resumo("Faturamento", "", "", None, {"Concluída": 10, "Erro": 2}, 1.0, 4.5, 1.0)
+    assert r.minutos_economizados == 35.0
+    assert Resumo("x", "", "", None, {"Concluída": 3}, 1.0, 0.2, 1.0).minutos_economizados == 0.0

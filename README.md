@@ -5,7 +5,7 @@
 ![lint](https://img.shields.io/badge/lint-ruff-blue)
 ![tipos](https://img.shields.io/badge/tipos-mypy-blue)
 
-> **Em resumo:** eu era auxiliar administrativo e fazia à mão o processo de multas de uma locadora de veículos. Construí sozinho este app em Python + Playwright, com três automações (faturamento, cadastro de multas e lançamento de despesas) que hoje rodam **em produção** e cuidam de **~10 mil processos por mês**. Pela medição do setor, o trabalho que levava **~498 horas por mês** à mão passou a levar **~102 horas**: **~80% menos tempo**, ou cerca de **4.750 horas por ano**. Desde agosto de 2026 foram **mais de 26 mil operações** processadas e **~1.180 horas** economizadas.
+> **Em resumo:** eu era auxiliar administrativo e fazia à mão o processo de multas de uma locadora de veículos. Construí sozinho este app em Python + Playwright, com três automações (faturamento, cadastro de multas e lançamento de despesas) que hoje rodam **em produção** e cuidam de **~10 mil processos por mês**. Pela medição do setor, o trabalho que levava **~498 horas por mês** à mão passou a levar **~102 horas**: **~80% menos tempo**, ou cerca de **4.757 horas por ano**. Desde agosto de 2026 (o cadastro, desde novembro) foram **mais de 26 mil operações** processadas e **~1.180 horas** economizadas.
 
 ![Faturamento rodando sozinho no portal fictício](docs/img/demo-faturamento.gif)
 
@@ -47,14 +47,26 @@ Widget flutuante, sempre por cima: compacto e expandido (com a fila em andamento
 | | |
 |---|---|
 | Volume nas três automações | **~10 mil processos/mês** em média (cadastro, despesa e faturamento) |
-| Volume de faturamento | **~3.200 faturas/mês** |
-| Tempo de trabalho | **~498 h/mês à mão → ~102 h/mês com a automação** (−80%, ≈ 4.750 h/ano a menos) |
-| Resultado até agora | **+26 mil operações** desde agosto de 2026, **≈ 1.180 h** economizadas |
+| Tempo de trabalho | **~498 h/mês à mão → ~102 h/mês com a automação** (−79,5%, ≈ 4.757 h/ano a menos) |
+| Ganho | **4,9x** mais rápido, **+388,8%** de capacidade produtiva |
+| Resultado até agora | **+26 mil operações**, **≈ 1.180 h** economizadas |
 | Antes | Processo 100% manual, item a item |
 | Evolução | Power Automate Desktop → híbrido PAD + Python → **Python + Playwright** → app com três automações |
 | Como roda hoje | App Windows (PySide6): escolhe a automação e a planilha, mostra a fila, executa com um widget flutuante (Pausar/Parar entre registros, atalho global) e usa o Google Chrome já instalado, com perfil dedicado |
 | Distribuição | Pacote gerado no GitHub Actions (PyInstaller), instalado por usuário sem administrador, com pré-lançamento para homologação |
 | Testes na produção | **~2.200 testes automatizados**, nenhum acessa o sistema real |
+
+Por automação, pela medição do setor (média mensal; base de 42 h por semana):
+
+| Automação | Volume por mês | Tempo por item: à mão → automação | Horas por mês: à mão → automação | Redução | Em produção desde | Processado até agora |
+|---|---|---|---|---|---|---|
+| Cadastro | 3.000 multas | 2 min 30 s → 25 s | 125 h → 20 h 50 min | 83% | novembro de 2026 | 1.200+ multas |
+| Despesa | 4.000 despesas | 2 min → 25 s | 133 h 20 min → 27 h 46 min | 79% | agosto de 2026 | 11 mil despesas |
+| Faturamento | 3.200 faturas | 4 min 30 s → 1 min | 240 h → 53 h 20 min | 78% | agosto de 2026 | 15 mil faturas |
+| **Total** | **10.200** | | **498 h 20 min → 101 h 57 min** | **79,5%** | | **+26 mil operações** |
+
+No terminal (`python -m gerenciador demo`), o fim de cada fila mostra o tempo economizado com a mesma conta: (tempo à mão − tempo da
+automação) × linhas concluídas.
 
 Comecei como Auxiliar Administrativo fazendo esse processo à mão. Automatizei primeiro no
 Power Automate Desktop e, conforme o volume e os casos especiais cresceram, reconstruí tudo em

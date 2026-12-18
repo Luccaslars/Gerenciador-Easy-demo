@@ -49,8 +49,12 @@ def imprimir_resumo(r) -> None:
         print(f"  {status:<20} {n:>3}")
     if r.lote and r.lote.interrompido:
         print(f"\n  ⚠ FILA INTERROMPIDA ({r.lote.motivo}). Linhas não executadas continuam como Pendente.")
-    print(f"\n  Duração: {r.duracao_s:.0f}s  ·  Tempo manual estimado poupado: "
-          f"{r.concluidas * r.minutos_manuais_por_item:.0f} min ({r.minutos_manuais_por_item:g} min/linha)")
+    def minutos(x: float) -> str:
+        return f"{x:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+    print(f"\n  Duração: {r.duracao_s:.0f}s  ·  Tempo economizado estimado: {minutos(r.minutos_economizados)} min "
+          f"({minutos(r.minutos_manuais_por_item)} min à mão − {minutos(r.minutos_automacao_por_item)} min da "
+          "automação, por linha)")
     print(f"  Planilha de resultado: {r.planilha}\n  Log estruturado:       {r.log}\n{linha}")
 
 

@@ -78,10 +78,16 @@ class Resumo:
     contagem: dict[str, int] = field(default_factory=dict)
     duracao_s: float = 0.0
     minutos_manuais_por_item: float = 6
+    minutos_automacao_por_item: float = 0.0
 
     @property
     def concluidas(self) -> int:
         return self.contagem.get("Concluída", 0)
+
+    @property
+    def minutos_economizados(self) -> float:
+        """Tempo economizado nas linhas concluídas: (tempo à mão − tempo da automação) por item."""
+        return self.concluidas * max(self.minutos_manuais_por_item - self.minutos_automacao_por_item, 0.0)
 
 
 def pendencias(cfg: Config) -> list[tuple[str, str, str, str]]:
@@ -177,7 +183,7 @@ def executar(ficha: Ficha, planilha_entrada: Path, cfg: Config, *, parametros: d
             log.warning("Não foi possível gravar a aba de resumo.")
         resumo = Resumo(ficha.nome, str(planilha.saida), str(arquivo_log), lote, planilha.contagem(),
                         time.perf_counter() - inicio,
-                        ficha.minutos_manuais or cfg.minutos_manuais_por_item)
+                        ficha.minutos_manuais or cfg.minutos_manuais_por_item, ficha.minutos_automacao)
         emitir(Evento("fim", {"resumo": resumo}))
         return resumo
     finally:
