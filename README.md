@@ -1,6 +1,9 @@
 # Gerenciador Easy · Demo pública · Python + Playwright + PySide6
 
 [![testes](https://github.com/Luccaslars/Gerenciador-Easy-demo/actions/workflows/testes.yml/badge.svg)](https://github.com/Luccaslars/Gerenciador-Easy-demo/actions)
+![cobertura](https://img.shields.io/badge/cobertura-84%25-brightgreen)
+![lint](https://img.shields.io/badge/lint-ruff-blue)
+![tipos](https://img.shields.io/badge/tipos-mypy-blue)
 
 > **Em resumo:** eu era auxiliar administrativo e fazia à mão o processo de multas de uma locadora de veículos. Construí sozinho este app em Python + Playwright, com três automações (faturamento, cadastro de multas e lançamento de despesas) que hoje rodam **em produção** e cuidam de **~10 mil processos por mês**. Pela medição do setor, o trabalho que levava **~498 horas por mês** à mão passou a levar **~102 horas**: **~80% menos tempo**, ou cerca de **4.750 horas por ano**. Desde agosto de 2026 foram **mais de 26 mil operações** processadas e **~1.180 horas** economizadas.
 
@@ -12,7 +15,8 @@ sobre um núcleo comum: **Faturamento**, **Cadastro de Multas** (inclusive a NIC
 partir da multa originária) e **Lançamento de Despesa**. Cada uma lê uma planilha, trabalha linha
 a linha num sistema web, decide o que fazer, grava o resultado e **para quando não há certeza**.
 
-Esta demo acompanha a **versão 0.5.0** do Gerenciador Easy, com a **interface nova de dezembro de 2026**.
+Esta demo acompanha a **versão 0.5.0** do Gerenciador Easy (a demo está em `0.5.0-rc.2-demo`), com a
+**interface nova de dezembro de 2026**.
 
 > **Sobre esta versão:** o sistema web, as filiais, os bancos, os clientes e as placas são
 > **fictícios**. O portal "FrotaDemo" incluído aqui reproduz as telas e os obstáculos do sistema
@@ -60,7 +64,7 @@ estabilizou, extraí um núcleo comum e construí sobre ele o Cadastro de Multas
 ## Como rodar
 
 ```bash
-pip install -r requirements.txt          # Playwright, Flask, openpyxl, PySide6, pytest
+pip install -r requirements.txt          # versões testadas: Playwright, Flask, openpyxl, PySide6, pytest, ruff, mypy
 python -m playwright install chromium
 
 python -m gerenciador                    # abre a interface (sobe o portal fictício sozinho)
@@ -69,7 +73,7 @@ python -m gerenciador demo --automacao despesa --visivel --lento 300   # vê o n
 ```
 
 No Linux, o Qt precisa de algumas bibliotecas: `libegl1 libgl1 libxkbcommon0 libfontconfig1
-libdbus-1-3`. Sem tela, use `QT_QPA_PLATFORM=offscreen`.
+libdbus-1-3 libxcb-cursor0`. Sem tela, use `QT_QPA_PLATFORM=offscreen`.
 
 | Comando | O que faz |
 |---|---|
@@ -86,22 +90,27 @@ Status, Resultado e Detalhe, o log estruturado (JSON Lines) e o diário SQLite.
 
 ## A interface
 
+![A interface rodando a fila da Despesa, com o widget flutuante e a Visão Geral no fim](docs/img/demo-interface.gif)
+
 - **Barra lateral** escura com a Visão Geral e uma página por automação, cada uma com ícone e um ponto
   de situação (azul em andamento, vermelho com pendência). Na base ficam **Configurações** e a versão.
-- **Visão Geral:** um cartão por automação (situação, concluídas, erros e restantes, barra de
+- **Visão Geral:** um cartão por automação (situação, concluídas, erros, a conferir e restantes, barra de
   progresso e **Abrir**), a lista **Precisa de atenção** (linhas com erro ou a conferir, com **Ver**) e
   as **Execuções recentes** (com atalho para a planilha de resultados).
+- **Erro e A conferir nunca se misturam:** Erro (vermelho) é falha sem efeito no sistema, que pode
+  rodar de novo; A conferir (laranja) é o "Verificar" da planilha, que pede conferência antes. Cada um
+  tem o seu número, a sua pílula de filtro e a sua cor, na tela, no widget e no histórico.
 - **Página da automação:** selo de situação no alto; planilha, aba e parâmetros da ficha (por exemplo
   a pasta das notificações do Cadastro); contagens e progresso; filtros por situação, cada um com a
   sua contagem; **busca** por Auto ou placa; tabela com caixas de seleção por linha, identificadores
-  inteiros e a linha em andamento destacada; e, no rodapé, o que fazer em cada momento
+  inteiros, valores em reais e a linha em andamento destacada; e, no rodapé, o que fazer em cada momento
   (**Iniciar**, **Pausar / Parar**, **Abrir resultados**, **Salvar resultado como**). "Manual" e
   "A conferir" aparecem só na tela; a cópia da planilha guarda o resultado de cada linha.
 - **Configurações e ajuda:** versão, pastas de resultados e do histórico (com o selo de integridade),
   fornecedores da Despesa (só a lista da demo), atalhos e as regras de segurança em resumo.
 - **Widget flutuante**, sempre por cima e arrastável, compacto ou expandido: progresso, estado colorido,
   "Auto · etapa" atuais, contagens, Pausar/Continuar, Parar e Abrir app, sem precisar abrir a janela.
-  No fim da fila ficam só "N concluídas · M erros" e o ✕.
+  No fim da fila ficam só "N concluídas · M erros · K a conferir" e o ✕.
 - **Atalhos:** `Ctrl+O` escolhe a planilha, `Ctrl+F` busca na tabela, `F1` abre Configurações e ajuda
   e `Ctrl+Alt+P` pausa ou continua a fila (vale em qualquer janela do app, inclusive com o widget em foco).
 - **Pausar e Parar agem entre dois registros.** Uma operação no sistema nunca fica pela metade
@@ -202,6 +211,23 @@ cai em um de três desfechos, definidos uma vez no fluxo base e iguais nas três
 | **Verificar** | O que aconteceu é conhecido, mas pede uma pessoa: Faturamento Manual, Notificação Duplicada, recusa depois do ponto sem volta, boleto ou anexo sem confirmação, Conexão Perdida | Grava a linha com o motivo, recupera o ambiente e segue. Nada é repetido sozinho; depois do ponto sem volta nunca vira Erro repetível |
 | **Estado incerto** | A ação pode ter acontecido e não há como saber: exceção depois de um clique com efeito, e-mail sem confirmação, grade sem a linha esperada | Grava Verificar "Estado incerto \| etapa X" e **para a fila inteira** até alguém conferir no sistema (`conferir`) |
 
+```mermaid
+flowchart TD
+    A[Linha da planilha] --> B{Falhou?}
+    B -- não --> OK[Concluída<br/>ou Já feito]
+    B -- sim --> C{Antes do<br/>ponto sem volta?}
+    C -- sim --> E[Erro<br/>nada mudou no sistema]
+    C -- não --> D{Dá para saber<br/>o que aconteceu?}
+    D -- sim --> V[Verificar<br/>a conferir por uma pessoa]
+    D -- não --> I[Estado incerto<br/>a fila inteira para]
+    E --> R[Recupera o ambiente<br/>e segue a fila]
+    V --> R
+    I --> P[Nenhuma fila começa<br/>até alguém conferir]
+```
+
+O passo a passo de cada caso, inclusive como conferir uma pendência, está no
+[guia de operação](docs/operacao.md).
+
 ```bash
 python -m gerenciador demo --automacao faturamento --incerto  # um e-mail não confirma: a fila para
 python -m gerenciador demo --automacao faturamento            # recusada: há um Auto aguardando conferência
@@ -260,7 +286,7 @@ gerenciador/
 │   ├── faturamento/          #   ficha.py, fluxo.py, executor.py, regras.py
 │   ├── cadastro/             #   ficha.py, fluxo.py, executor.py
 │   └── despesa/              #   ficha.py, fluxo.py, executor.py
-└── interface/                # PySide6: janela, página por ficha, widget flutuante, QThread da fila
+└── interface/                # PySide6: janela, página por ficha, tabela, widget flutuante, QThread da fila
 portal_demo/                  # sistema web fictício (Flask) usado como alvo
 tests/                        # unitários, fluxos com executores falsos, interface offscreen e ponta a ponta
 ```
@@ -277,15 +303,19 @@ tests/                        # unitários, fluxos com executores falsos, interf
 ## Testes
 
 ```bash
-python -m pytest                # suíte completa (116 testes, ~1m30 por causa dos ponta a ponta)
-python -m pytest -m "not e2e"   # só os rápidos, sem navegador (~1s)
+python -m pytest                # suíte completa (130 testes, ~2 min por causa dos ponta a ponta)
+python -m pytest -m "not e2e"   # só os rápidos, sem navegador (~15 s)
+python -m pytest --cov          # com cobertura (84% do código)
+ruff check .                    # lint
+mypy                            # tipos (sem erros)
 ```
 
 A suíte cobre as regras puras, os fluxos das três automações com executores falsos, o diário e a
 planilha, a interface em modo offscreen (pulada se o PySide6 não estiver instalado) e execuções
 **ponta a ponta** das três automações contra o portal local, inclusive NIC, recusa concorrente no
 Incluir, Parar e páginas instáveis. Nenhum teste acessa sistema real. No GitHub Actions, os testes
-rodam com `QT_QPA_PLATFORM=offscreen` e os ponta a ponta em passo separado.
+rodam com `QT_QPA_PLATFORM=offscreen`, os ponta a ponta em passo separado, e o lint (ruff) e os
+tipos (mypy) num job próprio. A cobertura sai no resumo de cada execução do CI.
 
 As capturas deste README são geradas por `python scripts/capturar_telas.py` (portal e interface).
 
