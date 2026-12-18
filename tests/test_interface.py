@@ -320,13 +320,14 @@ def test_visao_geral_cartoes_atencao_e_execucoes_recentes(janela):
     assert len(v.cartoes) == len(janela.paginas)
     assert all(c.selo.texto() == "Sem planilha" for c in v.cartoes)
     d = Diario(janela.cfg.banco, automacao="DESPESA", execucao="20261216_100000")
-    for k, situacao in enumerate(("PROCESSAR", "PROCESSAR", "ERRO", "VERIFICAR"), start=1):
+    for k, situacao in enumerate(("PROCESSAR", "PROCESSAR", "ERRO", "VERIFICAR", "MULTA_CANCELADA"), start=1):
         d.iniciar(f"TESTE_AUTO_00{k}")
         d.concluir(ResultadoLinha(k, f"TESTE_AUTO_00{k}", situacao, "ok", resultado_registrado=True))
     d.fechar()
     execs = historico.execucoes(janela.cfg)
-    assert len(execs) == 1 and execs[0]["linhas"] == 4 and execs[0]["concluidas"] == 2
-    assert execs[0]["erros"] == 1 and execs[0]["conferir"] == 1   # Verificar não entra como erro
+    assert len(execs) == 1 and execs[0]["linhas"] == 5 and execs[0]["concluidas"] == 2
+    # o que a tela mostra como "A conferir" (Verificar, Multa Cancelada...) não entra como erro
+    assert execs[0]["erros"] == 1 and execs[0]["conferir"] == 2
     p = pagina(janela, "DESPESA")
     p.usar_exemplo()
     linhas = comecar(janela, p)

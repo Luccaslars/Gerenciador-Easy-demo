@@ -10,6 +10,7 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
+from ..automacoes.base import status_comuns
 from ..nucleo.config import Config
 from ..nucleo.diario import BLOQUEIA_FILA
 
@@ -43,24 +44,38 @@ def estado(cfg: Config) -> tuple[str, str]:
     return ("Conferência pendente", "atencao") if pend else ("Íntegro", "sucesso")
 
 
-def execucoes(cfg: Config, limite: int = 5) -> list[dict]:
-    """As últimas filas: automação, linhas, início, fim, concluídas, erros (Erro) e a conferir (Verificar)."""
+def execucoes(cfg: Config, limite: int = 5, status: dict[str, dict[str, str]] | None = None) -> list[dict]:
+    """As últimas filas: automação, linhas, início, fim, concluídas, erros e a conferir.
+
+    A situação gravada no diário vira Status pela mesma tabela da ficha (`status`, por automação), então os
+    números batem com os da tela: Erro conta como erro e tudo o que vira "Verificar…" conta como a conferir."""
     if not cfg.banco.exists():
         return []
     sql = ("SELECT execucao, substr(chave, 1, instr(chave, '|') - 1) AS automacao, MIN(registrado_em),"
-           " MAX(registrado_em), COUNT(DISTINCT chave),"
-           " SUM(estado != 'EM_ANDAMENTO' AND situacao = 'PROCESSAR'),"
-           " SUM(estado != 'EM_ANDAMENTO' AND situacao NOT IN ('PROCESSAR', 'JA_FEITO', 'VERIFICAR')),"
-           " SUM(estado != 'EM_ANDAMENTO' AND situacao = 'VERIFICAR'), MAX(id)"
+           " MAX(registrado_em), COUNT(DISTINCT chave), MAX(id)"
            " FROM eventos WHERE estado != 'RECUPERACAO_CONFIRMADA' GROUP BY execucao, automacao"
            " ORDER BY MAX(id) DESC LIMIT ?")
+    sql_situacoes = ("SELECT situacao, COUNT(*) FROM eventos WHERE execucao = ? AND chave LIKE ? || '|%'"
+                     " AND estado NOT IN ('EM_ANDAMENTO', 'RECUPERACAO_CONFIRMADA') GROUP BY situacao")
     try:
         with closing(_abrir(cfg.banco)) as conn:
-            linhas = conn.execute(sql, (limite,)).fetchall()
+            saida = []
+            for execucao, a, i, f, n, _ in conn.execute(sql, (limite,)).fetchall():
+                mapa = (status or {}).get(a) or status_comuns("")
+                cont = {"concluidas": 0, "erros": 0, "conferir": 0}
+                for situacao, qtd in conn.execute(sql_situacoes, (execucao, a)).fetchall():
+                    st = mapa.get(situacao or "", "Erro")
+                    if st == "Concluída":
+                        cont["concluidas"] += qtd
+                    elif st == "Erro":
+                        cont["erros"] += qtd
+                    elif st.casefold().startswith("verificar"):
+                        cont["conferir"] += qtd
+                saida.append({"automacao": a, "inicio": datetime.fromisoformat(i), "fim": datetime.fromisoformat(f),
+                              "linhas": n, **cont})
     except sqlite3.Error:
         return []
-    return [{"automacao": a, "inicio": datetime.fromisoformat(i), "fim": datetime.fromisoformat(f), "linhas": n,
-             "concluidas": c or 0, "erros": e or 0, "conferir": v or 0} for _, a, i, f, n, c, e, v, _ in linhas]
+    return saida
 
 
 def quando(inicio: datetime, fim: datetime, hoje: datetime | None = None) -> str:

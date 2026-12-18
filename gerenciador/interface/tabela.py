@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPainter
-from PySide6.QtWidgets import QStyledItemDelegate
+from PySide6.QtWidgets import QApplication, QStyle, QStyledItemDelegate, QStyleOptionViewItem
 
 from ..automacoes.base import Ficha
 from . import paleta
@@ -62,6 +62,13 @@ class CaixaDelegate(QStyledItemDelegate):
     """Coluna da caixa de seleção: a linha em andamento ganha uma barra azul à esquerda."""
 
     def paint(self, painter, option, index) -> None:  # noqa: N802
-        super().paint(painter, option, index)
+        if index.data(PAPEL_APTA):
+            super().paint(painter, option, index)
+        else:   # linha que não pode ser marcada (manual, já rodou): sem caixa vazia que parece clicável
+            opt = QStyleOptionViewItem(option)
+            self.initStyleOption(opt, index)
+            opt.features &= ~QStyleOptionViewItem.ViewItemFeature.HasCheckIndicator
+            estilo = opt.widget.style() if opt.widget else QApplication.style()
+            estilo.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
         if index.data(PAPEL_ATIVA):
             painter.fillRect(QRect(option.rect.left(), option.rect.top(), 3, option.rect.height()), QColor(paleta.AZUL))

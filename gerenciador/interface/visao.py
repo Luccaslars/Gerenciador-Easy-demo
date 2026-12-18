@@ -205,7 +205,7 @@ class VisaoGeral(QWidget):
             self.lista_atencao.addWidget(rotulo(f"e mais {len(ocorrencias) - LIMITE_ATENCAO}…", "suave"))
 
         _limpar(self.lista_execucoes)
-        execs = historico.execucoes(self.cfg, 5)
+        execs = historico.execucoes(self.cfg, 5, {p.ficha.chave: p.ficha.status() for p in self.paginas})
         if not execs:
             self.lista_execucoes.addWidget(rotulo("Nenhuma fila registrada ainda.", "suave"))
         for k, e in enumerate(execs):
