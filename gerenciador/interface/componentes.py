@@ -1,10 +1,11 @@
 """Peças visuais comuns às páginas: cartão, selo de situação, faixa de avisos, número com rótulo e tecla de atalho."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from . import estilo, icones, paleta
+from .situacao import rotulo_da_situacao
 
 
 def cartao() -> QFrame:
@@ -19,16 +20,6 @@ def rotulo(texto: str, nome: str = "", quebra: bool = False) -> QLabel:
         r.setObjectName(nome)
     r.setWordWrap(quebra)
     return r
-
-
-def icone_cartao(nome: str, tamanho: int = 40) -> QLabel:
-    """Ícone azul num quadrado claro (cabeçalho dos cartões de planilha, parâmetro e automação)."""
-    ic = QLabel()
-    ic.setObjectName("icone-cartao")
-    ic.setFixedSize(tamanho, tamanho)
-    ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    ic.setPixmap(icones.pixmap(nome, paleta.AZUL_ESCURO, tamanho // 2))
-    return ic
 
 
 class RotuloEncurtado(QLabel):
@@ -84,51 +75,73 @@ class Selo(QLabel):
 
 
 class Faixa(QFrame):
-    """Faixa colorida de avisos: ícone de informação e o texto, no tom da situação."""
+    """Aviso no alto da lista: título, explicação e, quando cabe, um botão de ação (Liberar a fila)."""
+    acao = Signal()
 
     def __init__(self) -> None:
         super().__init__()
         self.setObjectName("faixa")
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 10, 14, 10)
-        lay.setSpacing(10)
+        lay.setContentsMargins(24, 13, 20, 13)
+        lay.setSpacing(16)
         self.icone = QLabel()
-        self.icone.setFixedSize(20, 20)
-        self.rotulo = QLabel("")
-        self.rotulo.setWordWrap(True)
-        self.rotulo.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.icone.setFixedSize(22, 22)
+        textos = QVBoxLayout()
+        textos.setSpacing(2)
+        self.titulo, self.sub = rotulo("", quebra=True), rotulo("", quebra=True)
+        for r in (self.titulo, self.sub):
+            r.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            textos.addWidget(r)
+        self.botao = QPushButton()
+        self.botao.clicked.connect(self.acao)
         lay.addWidget(self.icone, 0, Qt.AlignmentFlag.AlignTop)
-        lay.addWidget(self.rotulo, 1)
-        self.tom = "informacao"
-        self.definir("", "informacao")
+        lay.addLayout(textos, 1)
+        lay.addWidget(self.botao)
+        self.tom = ""
+        self.definir("")
 
-    def definir(self, texto: str, tom: str = "informacao") -> None:
-        self.tom = tom
-        self.rotulo.setText(texto)
-        self.setStyleSheet(estilo.faixa(tom))
-        self.icone.setPixmap(icones.pixmap("info", paleta.tom(tom).texto, 20))
-        self.setVisible(bool(texto))
+    def definir(self, titulo: str, sub: str = "", tom: str = "neutro", acao: str = "") -> None:
+        self.titulo.setText(titulo)
+        self.sub.setText(sub)
+        self.sub.setVisible(bool(sub))
+        self.botao.setText(acao)
+        self.botao.setVisible(bool(acao))
+        if tom != self.tom:
+            self.tom = tom
+            self.setStyleSheet(estilo.faixa(tom))
+            self.titulo.setStyleSheet("font-size:15px;font-weight:800;")
+            self.icone.setPixmap(icones.pixmap("sino", paleta.tom(tom).texto, 22))
+        self.setVisible(bool(titulo))
 
-    def text(self) -> str:  # noqa: D401 - mesmo nome do QLabel, para leitura nos testes e na Visão Geral
-        return self.rotulo.text()
+    def text(self) -> str:  # noqa: D401 - título e explicação, para leitura nos testes
+        return " ".join(x for x in (self.titulo.text(), self.sub.text()) if x)
 
 
 class Numero(QWidget):
-    """Número grande com o rótulo embaixo (Total, Concluídas, Erros, Restantes)."""
+    """Argola, número e rótulo numa linha (Concluídas, Erros, Verificar e Já feitas)."""
 
-    def __init__(self, rotulo_texto: str, cor: str) -> None:
+    def __init__(self, rotulo_texto: str, tom: str) -> None:
         super().__init__()
-        lay = QVBoxLayout(self)
+        cor = paleta.tom(tom).forte
+        lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(0)
+        lay.setSpacing(8)
+        argola = QLabel()
+        argola.setPixmap(icones.pixmap("argola", cor, 16))
         self.numero = rotulo("0", "numero")
         self.numero.setStyleSheet(f"color:{cor};")
         self.rotulo = rotulo(rotulo_texto, "rotulo-numero")
-        lay.addWidget(self.numero)
-        lay.addWidget(self.rotulo)
+        for w in (argola, self.numero, self.rotulo):
+            lay.addWidget(w)
 
     def definir(self, valor: int | str) -> None:
         self.numero.setText(str(valor))
+
+
+def numeros(ja_feito: str) -> dict[str, Numero]:
+    """Os quatro números de uma automação, na ordem da tela."""
+    return {"concluidas": Numero("Concluídas", "sucesso"), "erros": Numero("Erros", "erro"),
+            "conferir": Numero("Verificar", "atencao"), "ja": Numero(rotulo_da_situacao(ja_feito) + "s", "destaque")}
 
 
 def teclas(*nomes: str) -> QWidget:

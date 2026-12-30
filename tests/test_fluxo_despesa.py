@@ -31,7 +31,7 @@ def test_lancamento_completo_grava_o_numero():
     lote, dest = rodar(ex, ITENS[:1])
     assert dest.gravados == [("AUTO-1", "PROCESSAR", "8001")]
     assert ex.chamadas == ["PREPARACAO", "PESQUISA_DESPESA", "ABRIR_DETALHES", "PREENCHER", "ALTERAR",
-                           "CONFIRMAR_DESPESA"]
+                           "CONFIRMAR_DESPESA", "CONFERIR_LANCADA"]
     assert ex.params("PREENCHER") == {"auto": "AUTO-1", "fornecedor": FORNECEDOR, "vencimento": "20/12/2026",
                                       "liquido": "195,23"}
     assert lote.linhas[0].info == {"despesa": "8001"}
@@ -43,15 +43,16 @@ def test_numero_atrasado_reconfere_pela_pesquisa():
     assert dest.gravados == [("AUTO-1", "PROCESSAR", "8003")]
 
 
-def test_numero_que_nao_aparece_vira_verificar_e_a_fila_segue():
+def test_numero_que_nao_aparece_vira_confirmar_lancamento_e_a_fila_segue():
     ex = Executor(CONFIRMAR_DESPESA=OK, RECONFERIR_DESPESA=OK)
     lote, dest = rodar(ex)
-    assert dest.gravados[0][1] == "VERIFICAR" and dest.gravados[0][2].startswith("Confirmar Lançamento")
+    assert dest.gravados[0][1] == "CONFIRMAR_LANCAMENTO" and dest.gravados[0][2].startswith("Despesa enviada")
     assert not lote.interrompido and ex.chamadas.count("ALTERAR") == 2
 
 
 @pytest.mark.parametrize("pesquisa,esperado", [
-    ({"situacao": "JA_LANCADA", "numero": "7001"}, ("JA_FEITO", "Já Lançada")),
+    ({"situacao": "JA_LANCADA", "numero": "7001"}, ("JA_FEITO", "7001")),
+    ({"situacao": "JA_LANCADA"}, ("JA_FEITO", "Já Lançada")),
     ({"situacao": "SEM_REGISTRO"}, ("NAO_ENCONTRADO", "Verificar Cadastro")),
     ({"situacao": "MULTIPLO"}, ("MAIS_DE_UM_RESULTADO", "Mais de um Resultado")),
     ({"situacao": "MULTA_CANCELADA"}, ("MULTA_CANCELADA", "Multa Cancelada")),
@@ -85,7 +86,43 @@ def test_recusa_depois_do_alterar_e_estado_incerto():
     assert dest.gravados[0][1] == "VERIFICAR"
 
 
-def test_popup_desconhecido_no_alterar_para_a_fila():
+LIDA = {**OK, "fornecedor": FORNECEDOR, "vencimento": "20/12/2026", "liquido": "195,23"}
+
+
+def test_ja_lancada_traz_fornecedor_vencimento_e_valor_no_status():
+    ex = Executor(PESQUISA_DESPESA={"situacao": "JA_LANCADA", "numero": "7001"}, LER_DESPESA=LIDA)
+    _, dest = rodar(ex, ITENS[:1])
+    assert dest.complementos == ["Despachante Demo 20/12/2026 R$195,23"] and "ALTERAR" not in ex.chamadas
+
+
+def test_so_a_primeira_despesa_da_fila_e_conferida():
+    ex = Executor(CONFERIR_LANCADA=LIDA)
+    lote, dest = rodar(ex)
+    assert ex.chamadas.count("CONFERIR_LANCADA") == 1 and not lote.interrompido
+    assert dest.detalhes == ["Primeira despesa da fila conferida no sistema", ""]
+
+
+def test_primeira_despesa_diferente_da_planilha_para_a_fila_sem_virar_estado_incerto():
+    lote, dest = rodar(Executor(CONFERIR_LANCADA={**LIDA, "liquido": "19,52"}))
+    assert lote.interrompido and lote.motivo == "DESPESA_DIFERENTE" and len(dest.gravados) == 1
+    assert dest.gravados[0][1:] == ("VERIFICAR", "8001") and "esperado 195,23, lido 19,52" in dest.detalhes[0]
+
+
+def test_pagina_ilegivel_deixa_a_conferencia_para_a_proxima_ate_tres_vezes():
+    itens = tuple(ItemFila(n, f"AUTO-{n}", DADOS) for n in range(3, 9))
+    ex = Executor(CONFERIR_LANCADA={"situacao": "ERRO"})
+    lote, dest = rodar(ex, itens)
+    assert ex.chamadas.count("CONFERIR_LANCADA") == 3 and not lote.interrompido
+    assert [g[1] for g in dest.gravados] == ["PROCESSAR"] * 6
+
+
+def test_popup_desconhecido_antes_do_envio_vira_verificar_e_a_fila_segue():
+    aviso = {"situacao": "VERIFICAR", "resultado_planilha": "Popup desconhecido", "detalhe": "Aviso: ?"}
+    lote, dest = rodar(Executor(ALTERAR=aviso))
+    assert [g[1:] for g in dest.gravados] == [("VERIFICAR", "Popup desconhecido")] * 2 and not lote.interrompido
+
+
+def test_retorno_indeterminado_no_alterar_para_a_fila():
     ex = Executor(ALTERAR={"situacao": "ERRO", "resultado": "ALTERAR_INDETERMINADO",
                            "resultado_planilha": "Popup desconhecido no Alterar | ?"})
     lote, _ = rodar(ex)

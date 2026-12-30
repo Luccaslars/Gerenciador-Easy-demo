@@ -33,6 +33,9 @@ FATURAMENTO = {
     "AUTO-0016": ("Concluída", "Boleto Gerado e Enviado"),   # ignora o cadastro cancelado
     "AUTO-0017": ("Verificar", "Multa Cancelada"),
     "AUTO-0018": ("Verificar", "Conexão Perdida | etapa PESQUISA"),  # refaz o login e a fila segue
+    "AUTO-0019": ("Verificar", "Falta Documento da Infração"),
+    "AUTO-0020": ("Verificar", "Boleto anterior anexado"),
+    "AUTO-0021": ("Verificar", "Cliente do Avulso Não Confirmado"),
     "AUTO-0014": ("Dados insuficientes", "Auto ou Placa ausente ou inválido"),
     "AUTO-0015": ("Fazer manualmente", "Código ou E-mail ausente ou inválido"),
 }
@@ -48,15 +51,21 @@ CADASTRO = {
     "AUTO-0209": ("Concluída", "NIC Cadastrada"),
     "AUTO-0211": ("Verificar", "Cadastrar Originária"),
     "AUTO-0213": ("Verificar", "Originária com NIC"),
+    "AUTO-0214": ("Verificar", "AIT cadastrado com outra placa"),
+    "AUTO-0215": ("Verificar", "Conferir Originária"),   # originária de outro veículo
+    "AUTO-0217": ("Verificar", "Enquadramento sem Descrição ou Valor no sistema"),
+    "AUTO-0218": ("Verificar", "Notificação com mais de um AIT no nome"),
 }
 DESPESA = {   # o número da despesa vem do portal e é conferido contra o banco dele
     "AUTO-0101": "Concluída",
-    "AUTO-0102": ("Já lançada", "Já Lançada"),
+    "AUTO-0102": ("Já lançada Assessoria Exemplo 05/12/2026 R$130,16", "7001"),
     "AUTO-0103": ("Verificar", "Verificar Cadastro"),
     "AUTO-0104": ("Verificar", "Falta Órgão Autuador"),
     "AUTO-0105": "Concluída",       # exigência fiscal: preenche a nota e confirma
     "AUTO-0106": "Concluída",       # número atrasado: reconfere pela pesquisa
     "AUTO-0107": "Concluída",       # ignora o cadastro antigo cancelado
+    "AUTO-0109": ("Verificar", "Popup desconhecido"),
+    "AUTO-0110": ("Confirmar Lançamento", "Despesa enviada e número não apareceu; conferir no sistema"),
     "AUTO-0108": ("Dados insuficientes", "VALOR PAGO inválido (maior que zero, até 2 casas)"),
 }
 
@@ -153,7 +162,8 @@ def test_cadastro_todos_os_cenarios_inclusive_nic(tmp_path):
     assert nic["nic"] and nic["origem"] == origem["id"] and origem["nic_gerada"]
     assert (nic["placa"], nic["enquadramento"], nic["valor"], nic["notificacao"]) == \
         ("RUA3C33", "50020", 293.47, "NIC AUTO-0209.pdf")
-    for auto in ("AUTO-0203", "AUTO-0205", "AUTO-0206", "AUTO-0207", "AUTO-0211", "AUTO-0213"):
+    for auto in ("AUTO-0203", "AUTO-0205", "AUTO-0206", "AUTO-0207", "AUTO-0211", "AUTO-0213", "AUTO-0215",
+                 "AUTO-0217", "AUTO-0218"):
         assert auto not in m, auto
     assert len([x for x in db["multas"] if x["auto"] == "AUTO-0208"]) == 1   # a cancelada não é refeita
 
@@ -195,7 +205,7 @@ def test_despesa_todos_os_cenarios(tmp_path):
             assert res[auto] == ("Concluída", str(numeros[auto])), auto
         else:
             assert res[auto] == esperado, auto
-    assert set(numeros) == {"AUTO-0101", "AUTO-0105", "AUTO-0106", "AUTO-0107"}
+    assert set(numeros) == {"AUTO-0101", "AUTO-0105", "AUTO-0106", "AUTO-0107", "AUTO-0110"}
     m = ativas(db)
     assert len(m["AUTO-0105"]["nota_fiscal"]) == 6 and m["AUTO-0104"]["despesa"] is None
     assert m["AUTO-0102"]["despesa"] == 7001
@@ -204,7 +214,8 @@ def test_despesa_todos_os_cenarios(tmp_path):
         ("F001 - Despachante Demo", "20/12/2026", "195,23")
 
     segunda = resultado(rodar("despesa", url, tmp_path, "2").planilha, "Despesa")
-    assert segunda["AUTO-0101"][0] == "Já lançada" and len(db["despesas"]) == 4
+    assert segunda["AUTO-0101"] == ("Já lançada Despachante Demo 20/12/2026 R$195,23", str(numeros["AUTO-0101"]))
+    assert len(db["despesas"]) == 5   # nada lançado duas vezes, nem a AUTO-0110, que não mostrou o número
 
 
 def test_parar_antes_da_primeira_linha_nao_toca_o_sistema(tmp_path):

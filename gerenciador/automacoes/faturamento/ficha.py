@@ -29,7 +29,7 @@ def validar(d: dict) -> tuple[str, str]:
 
 PERFIL = PerfilPlanilha(
     colunas=(
-        Coluna("auto", ("Auto", "Auto Infração", "Auto de Infração"), identificador=True),
+        Coluna("auto", ("Auto", "Auto Infração", "Auto de Infração", "Série/AIT"), identificador=True),
         Coluna("placa", ("Placa",), identificador=True),
         Coluna("codigo", ("Código", "Código Cliente", "Código do Cliente"), identificador=True),
         Coluna("email", ("E-mail", "Email", "E-mail Cliente", "E-mail do Cliente")),
@@ -54,6 +54,9 @@ LINHAS_EXEMPLO = [
     ("AUTO-0016", "RUB1K11", "C100", "financeiro@horizonte.example"),  # cadastro antigo cancelado na grade
     ("AUTO-0017", "RUB2L22", "C200", "tiago.reis@email.example"),      # só cancelado -> Multa Cancelada
     ("AUTO-0018", "RUB3M33", "C200", "contas@vidaplena.example"),      # sessão expira -> Conexão Perdida
+    ("AUTO-0019", "RUB4N44", "C100", "financeiro@horizonte.example"),  # sem o documento da infração
+    ("AUTO-0020", "RUB5P55", "C200", "contas@vidaplena.example"),      # já há um boleto deste Auto em Documentos
+    ("AUTO-0021", "RUB6Q66", "C300", "adm@pedraalta.example"),         # avulso de outro cliente no sistema
     ("AUTO-0014", "", "C100", "financeiro@horizonte.example"),         # sem placa -> Dados insuficientes
     ("AUTO-0015", "RUA1A11", "", "financeiro@horizonte.example"),      # sem código -> Fazer manualmente
 ]
@@ -88,7 +91,7 @@ def _executor(pw, cfg, parametros):
 FICHA = Ficha(
     chave="FATURAMENTO", nome="Faturamento", verbo="Iniciar faturamento", ja_feito="Já faturado",
     descricao="Fatura a multa (PADRÃO pelo contrato ou AVULSO), gera e finaliza o boleto, anexa e envia por e-mail.",
-    perfil=PERFIL, colunas_tabela=(("auto", "Auto"), ("placa", "Placa"), ("codigo", "Código"), ("email", "E-mail")),
+    perfil=PERFIL, colunas_tabela=(("placa", "Placa"), ("auto", "Série/AIT"), ("codigo", "Código")),
     fluxo=FluxoFaturamento, criar_executor=_executor, gerar_exemplo=gerar_exemplo,
     minutos_manuais=4.5, minutos_automacao=1,
 )

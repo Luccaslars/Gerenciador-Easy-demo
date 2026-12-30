@@ -111,9 +111,14 @@ LINHAS_EXEMPLO = [
     ("RUA3C33", "AUTO-0209", "50020", "100", None, None, "AUTO-0210", "293,47"),             # NIC da 0210
     ("RUA1A11", "AUTO-0211", "50020", "100", None, None, "AUTO-0299", "195,23"),             # originária ausente
     ("RUA4D44", "AUTO-0213", "50020", "200", None, None, "AUTO-0212", "130,16"),             # originária já com NIC
+    ("RUA2B22", "AUTO-0214", "74550", "100", date(2026, 11, 10), time(8, 15), None, None),   # no sistema, outra placa
+    ("RUA1A11", "AUTO-0215", "50020", "100", None, None, "AUTO-0216", "195,23"),             # NIC de outro veículo
+    ("RUA3C33", "AUTO-0217", "51930", "100", date(2026, 11, 11), time(17, 30), None, None),  # enquadramento sem valor
+    ("RUA1A11", "AUTO-0218", "74550", "100", date(2026, 11, 12), time(12, 0), None, None),   # PDF cita dois AITs
 ]
 # Notificações fictícias; AUTO-02010 existe só para provar que AUTO-0201 não casa com ele
-PDFS_EXEMPLO = ["AUTO-0201.pdf", "AUTO-02010.pdf", "AUTO-0203.pdf", "AUTO-0203 (2).pdf", "NIC AUTO-0209.pdf"]
+PDFS_EXEMPLO = ["AUTO-0201.pdf", "AUTO-02010.pdf", "AUTO-0203.pdf", "AUTO-0203 (2).pdf", "NIC AUTO-0209.pdf",
+                "AUTO-0218 e AUTO-0207.pdf"]
 
 
 def _pdf_ficticio(texto: str) -> bytes:
@@ -168,8 +173,7 @@ def _executor(pw, cfg, parametros):
 FICHA = Ficha(
     chave="CADASTRO", nome="Cadastro", verbo="Iniciar cadastro", ja_feito="Já cadastrada",
     descricao="Cadastra a multa (ou a NIC a partir da originária), anexa a notificação em PDF e confere na grade.",
-    perfil=PERFIL, colunas_tabela=(("auto", "Série/AIT"), ("placa", "Placa"), ("enquadramento", "Enquadramento"),
-                                   ("orgao", "Órgão"), ("data", "Data"), ("originaria", "Originária")),
+    perfil=PERFIL, colunas_tabela=(("placa", "Placa"), ("auto", "Série/AIT"), ("enquadramento", "Enquadramento")),
     fluxo=FluxoCadastro, criar_executor=_executor, gerar_exemplo=gerar_exemplo,
     minutos_manuais=2.5, minutos_automacao=25 / 60,
     parametros=(Parametro("pasta_aits", "Pasta das notificações", "pasta",

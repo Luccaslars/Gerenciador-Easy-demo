@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block titulo %}Despesa {{ d.numero }}{% endblock %}
+{% block conteudo %}
+<h2>Despesa <span id="despesa-numero">{{ d.numero }}</span></h2>
+<div class="card">
+  <p>Auto <strong id="despesa-auto">{{ d.auto }}</strong></p>
+  <p>Fornecedor <strong id="despesa-fornecedor">{{ d.fornecedor }}</strong></p>
+  <p>Vencimento <strong id="despesa-vencimento">{{ d.vencimento }}</strong> ·
+     Valor líquido R$ <strong id="despesa-liquido">{{ d.liquido }}</strong></p>
+</div>
+{% endblock %}

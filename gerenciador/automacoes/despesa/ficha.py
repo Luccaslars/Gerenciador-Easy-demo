@@ -73,6 +73,8 @@ LINHAS_EXEMPLO = [
     ("AUTO-0105", "RUC4D44", 293.47, date(2026, 12, 22)),   # exigência fiscal: preenche a nota e confirma
     ("AUTO-0106", "RUC5E55", 130.16, date(2026, 12, 22)),   # número demora: reconfere pela pesquisa
     ("AUTO-0107", "RUC1A11", 195.23, date(2026, 12, 23)),   # cadastro antigo cancelado na grade
+    ("AUTO-0109", "RUC4D44", 88.38, date(2026, 12, 23)),    # aviso que a automação não conhece: nunca recebe OK
+    ("AUTO-0110", "RUC5E55", 195.23, date(2026, 12, 23)),   # enviada, mas o número não aparece
     ("AUTO-0108", "RUC2B22", 10.555, date(2026, 12, 23)),   # 3 casas: não roda (nunca arredonda)
 ]
 
@@ -104,9 +106,9 @@ def _executor(pw, cfg, parametros):
 FICHA = Ficha(
     chave="DESPESA", nome="Despesa", verbo="Iniciar lançamento", ja_feito="Já lançada",
     descricao="Lança a despesa da multa paga e anota na planilha o número gerado pelo sistema.",
-    perfil=PERFIL, colunas_tabela=(("auto", "Série/AIT"), ("placa", "Placa"), ("valor", "Valor pago"),
-                                   ("vencimento", "Vencimento")),
+    perfil=PERFIL, colunas_tabela=(("placa", "Placa"), ("auto", "Série/AIT"), ("vencimento", "Vencimento")),
     fluxo=FluxoDespesa, criar_executor=_executor, gerar_exemplo=gerar_exemplo,
+    status_da_situacao={"CONFIRMAR_LANCAMENTO": "Confirmar Lançamento"},
     minutos_manuais=2, minutos_automacao=25 / 60,
     parametros=(Parametro("fornecedor", "Fornecedor", "lista", FORNECEDORES,
                           "Fornecedor do lançamento (na produção vem de um arquivo local por computador)"),),

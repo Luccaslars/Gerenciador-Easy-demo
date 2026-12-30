@@ -31,6 +31,7 @@ from .dados import (
     CLIENTES,
     EMPRESAS_DESPESA,
     ENQUADRAMENTOS,
+    ENQUADRAMENTOS_SEM_VALOR,
     FILIAIS_EMISSAO,
     FILIAIS_FINANCEIRAS,
     FORNECEDORES,
@@ -156,7 +157,8 @@ def criar_app(instabilidade: float | None = None, chance_popup: float | None = N
     @exige_login
     def api_enquadramento(codigo: str):
         desc = ENQUADRAMENTOS.get(codigo.strip())
-        return ({"descricao": desc}, 200) if desc else ({}, 404)
+        valor = "0,00" if codigo.strip() in ENQUADRAMENTOS_SEM_VALOR else "130,16"
+        return ({"descricao": desc, "valor": valor}, 200) if desc else ({}, 404)
 
     def ativas(auto: str) -> list[dict]:
         return [m for m in db()["multas"] if m["auto"] == auto and not m["cancelada"]]
@@ -170,7 +172,8 @@ def criar_app(instabilidade: float | None = None, chance_popup: float | None = N
              "cancelada": False, "expira_sessao": False, "email_sem_confirmacao": False, "anexo": None,
              "email_enviado": False, "despesa": None, "despesa_atrasada": False, "exige_nota_fiscal": False,
              "nota_fiscal": "", "nic": origem is not None, "origem": origem["id"] if origem else None,
-             "nic_gerada": False, "notificacao": dados.get("notificacao"), "despesa_visivel_em": 0.0}
+             "nic_gerada": False, "notificacao": dados.get("notificacao"), "despesa_visivel_em": 0.0,
+             "aviso_inesperado": False, "despesa_sem_numero": False, "documentos": [], "cliente": ""}
         db()["multas"].append(m)
         return m
 
@@ -248,12 +251,21 @@ def criar_app(instabilidade: float | None = None, chance_popup: float | None = N
                 numero = db()["proxima_despesa"]
                 db()["proxima_despesa"] += 1
                 m["despesa"], m["nota_fiscal"] = numero, f.get("nota_fiscal", "")
-                m["despesa_visivel_em"] = time.time() + (1.0 if m["despesa_atrasada"] else 0)
+                m["despesa_visivel_em"] = (float("inf") if m["despesa_sem_numero"]
+                                           else time.time() + (1.0 if m["despesa_atrasada"] else 0))
                 db()["despesas"].append({"auto": m["auto"], "numero": numero, "fornecedor": f["fornecedor"],
                                          "vencimento": f["vencimento"], "liquido": f["liquido"]})
                 return redirect(url_for("grade_multas", auto=m["auto"]))
         return render_template("despesa.html", m=m, erros=erros, empresas=EMPRESAS_DESPESA, fornecedores=FORNECEDORES,
                                popup=popup())
+
+    @app.get("/despesas/<int:numero>")
+    @exige_login
+    def ver_despesa(numero: int):
+        d = next((d for d in db()["despesas"] + db()["despesas_antigas"] if d["numero"] == numero), None)
+        if not d:
+            abort(404)
+        return render_template("ver_despesa.html", d=d)
 
     # ---------------------------------------------------------------- contrato / Lcto
     @app.get("/contratos/<numero>")
@@ -378,6 +390,7 @@ def criar_app(instabilidade: float | None = None, chance_popup: float | None = N
             msg = "Envie o boleto em PDF."
         else:
             m["anexo"] = arquivo.filename
+            m["documentos"].append(arquivo.filename)
             msg = "Anexo incluído."
         return redirect(url_for("tela_email", mid=mid, msg=msg))
 

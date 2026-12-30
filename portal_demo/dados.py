@@ -25,7 +25,10 @@ ENQUADRAMENTOS = {
     "60501": "Estacionar em local proibido",
     "60502": "Estacionar em vaga de idoso sem credencial",
     "50020": "NIC - Não identificação do condutor (pessoa jurídica)",
+    "51930": "Conduzir com equipamento obrigatório em desacordo",
 }
+#: enquadramento cujo valor o sistema ainda não tem: a automação não inclui a multa
+ENQUADRAMENTOS_SEM_VALOR = ("51930",)
 FROTA = {
     "RUA1A11": "FrotaDemo Locadora", "RUA2B22": "FrotaDemo Locadora", "RUA3C33": "FrotaDemo Locadora",
     "RUA4D44": "FrotaDemo Assinaturas", "RUC1A11": "FrotaDemo Locadora", "RUC2B22": "FrotaDemo Locadora",
@@ -46,11 +49,11 @@ MULTAS = [
     {"auto": "AUTO-0002", "placa": "RUA2B22", "filial": "CENTRO", "contrato": "CT-1002", "lct": False,
      "receita": "Multa de trânsito", "motorista": "Ana Costa", "faturado": False, "valor": 293.47,
      "email": "contas@vidaplena.example"},
-    {"auto": "AUTO-0003", "placa": "RUA3C33", "filial": "VALE", "contrato": "", "lct": False,
+    {"cliente": "C300", "auto": "AUTO-0003", "placa": "RUA3C33", "filial": "VALE", "contrato": "", "lct": False,
      "receita": "Multa de trânsito", "motorista": "Marina Souza", "faturado": False, "valor": 130.16,
      "email": "marina.souza@email.example"},
-    {"auto": "AUTO-0004", "placa": "RUA4D44", "filial": "ASSINATURA", "contrato": "CT-2001", "lct": True,
-     "receita": "Multa de trânsito", "motorista": "Carlos Pereira", "faturado": False, "valor": 88.38,
+    {"cliente": "C100", "auto": "AUTO-0004", "placa": "RUA4D44", "filial": "ASSINATURA", "contrato": "CT-2001",
+     "lct": True, "receita": "Multa de trânsito", "motorista": "Carlos Pereira", "faturado": False, "valor": 88.38,
      "email": "carlos.pereira@email.example"},
     {"auto": "AUTO-0005", "placa": "RUA5E55", "filial": "CENTRO", "contrato": "CT-1005", "lct": True,
      "receita": "Multa de trânsito", "motorista": "Juliana Lima", "faturado": False, "valor": 195.23,
@@ -92,6 +95,16 @@ MULTAS = [
     {"auto": "AUTO-0018", "placa": "RUB3M33", "filial": "LITORAL", "contrato": "CT-1018", "lct": True,
      "receita": "Multa de trânsito", "motorista": "Sofia Ramos", "faturado": False, "valor": 195.23,
      "email": "contas@vidaplena.example", "expira_sessao": True},
+    # AUTO-0019 não tem o documento da infração; AUTO-0020 já tem um boleto; AUTO-0021 é de outro cliente
+    {"auto": "AUTO-0019", "placa": "RUB4N44", "filial": "CENTRO", "contrato": "CT-1019", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "Nina Castro", "faturado": False, "valor": 130.16,
+     "email": "financeiro@horizonte.example", "documentos": []},
+    {"auto": "AUTO-0020", "placa": "RUB5P55", "filial": "CENTRO", "contrato": "CT-1020", "lct": True,
+     "receita": "Multa de trânsito", "motorista": "Otto Dias", "faturado": False, "valor": 195.23,
+     "email": "contas@vidaplena.example", "documentos": ["AUTO-0020.pdf", "boleto_AUTO-0020_FT-0900.pdf"]},
+    {"auto": "AUTO-0021", "placa": "RUB6Q66", "filial": "VALE", "contrato": "", "lct": False,
+     "receita": "Multa de trânsito", "motorista": "Vera Campos", "faturado": False, "valor": 88.38,
+     "email": "adm@pedraalta.example", "cliente": "C200"},
     # ---------------------------------------------------------------- Despesa (AUTO-01xx)
     {"auto": "AUTO-0101", "placa": "RUC1A11", "filial": "CENTRO", "contrato": "CT-1101", "lct": True,
      "receita": "Multa de trânsito", "motorista": "Rafael Moura", "faturado": False, "valor": 195.23,
@@ -114,7 +127,17 @@ MULTAS = [
     {"auto": "AUTO-0107", "placa": "RUC1A11", "filial": "CENTRO", "contrato": "CT-1107", "lct": True,
      "receita": "Multa de trânsito", "motorista": "Rafael Moura", "faturado": False, "valor": 195.23,
      "email": "", "orgao": "100 - DETRAN DEMO"},
+    {"auto": "AUTO-0109", "placa": "RUC4D44", "filial": "CENTRO", "contrato": "", "lct": False,
+     "receita": "Multa de trânsito", "motorista": "Duda Reis", "faturado": False, "valor": 88.38,
+     "email": "", "orgao": "100 - DETRAN DEMO", "aviso_inesperado": True},   # popup que ninguém previu
+    {"auto": "AUTO-0110", "placa": "RUC5E55", "filial": "CENTRO", "contrato": "", "lct": False,
+     "receita": "Multa de trânsito", "motorista": "Enzo Luz", "faturado": False, "valor": 195.23,
+     "email": "", "orgao": "100 - DETRAN DEMO", "despesa_sem_numero": True},  # lança e nunca mostra o número
     # ---------------------------------------------------------------- Cadastro (AUTO-02xx)
+    {"auto": "AUTO-0214", "placa": "RUA4D44", "filial": "CENTRO", "contrato": "", "lct": False,
+     "receita": "Multa de trânsito", "motorista": "", "faturado": False, "valor": 195.23, "email": ""},
+    {"auto": "AUTO-0216", "placa": "RUA2B22", "filial": "CENTRO", "contrato": "", "lct": False,
+     "receita": "Multa de trânsito", "motorista": "", "faturado": False, "valor": 195.23, "email": ""},
     {"auto": "AUTO-0204", "placa": "RUA1A11", "filial": "CENTRO", "contrato": "CT-1204", "lct": False,
      "receita": "Multa de trânsito", "motorista": "", "faturado": False, "valor": 195.23,
      "email": "", "orgao": "100 - DETRAN DEMO", "enquadramento": "74550"},  # já cadastrada
@@ -129,10 +152,15 @@ MULTAS = [
      "receita": "Multa de trânsito", "motorista": "", "faturado": False, "valor": 130.16,
      "email": "", "orgao": "200 - DER DEMO", "enquadramento": "60501", "nic_gerada": True},
     # Cenário de estado incerto: o envio do e-mail não devolve confirmação
-    {"auto": "AUTO-0013", "placa": "RUA3C33", "filial": "VALE", "contrato": "", "lct": False,
+    {"cliente": "C300", "auto": "AUTO-0013", "placa": "RUA3C33", "filial": "VALE", "contrato": "", "lct": False,
      "receita": "Multa de trânsito", "motorista": "Lucas Rocha", "faturado": False, "valor": 195.23,
      "email": "lucas.rocha@email.example", "email_sem_confirmacao": True},
 ]
+
+
+# Despesas lançadas antes da automação (a multa AUTO-0102 já aponta para a 7001)
+DESPESAS_ANTIGAS = [{"auto": "AUTO-0102", "numero": 7001, "fornecedor": "F002 - Assessoria Exemplo",
+                     "vencimento": "05/12/2026", "liquido": "130,16"}]
 
 
 def estado_inicial() -> dict:
@@ -146,8 +174,12 @@ def estado_inicial() -> dict:
         for chave, padrao in (("orgao", "100 - DETRAN DEMO"), ("enquadramento", "74550"), ("data", "01/11/2026"),
                               ("hora", "10:00"), ("despesa", None), ("despesa_atrasada", False),
                               ("exige_nota_fiscal", False), ("nota_fiscal", ""), ("nic", False), ("origem", None),
-                              ("nic_gerada", False), ("notificacao", None), ("despesa_visivel_em", 0.0)):
+                              ("nic_gerada", False), ("aviso_inesperado", False),
+                              ("despesa_sem_numero", False), ("notificacao", None), ("despesa_visivel_em", 0.0)):
             m.setdefault(chave, padrao)
+        m.setdefault("documentos", [f"{m['auto']}.pdf"])
+        m.setdefault("cliente", next((c for c, d in CLIENTES.items() if d["email"] == m["email"]), ""))
         m["anexo"] = None
         m["email_enviado"] = False
-    return {"multas": multas, "faturas": [], "emails": [], "despesas": [], "proxima_despesa": 8001}
+    return {"multas": multas, "faturas": [], "emails": [], "despesas": [],
+            "despesas_antigas": copy.deepcopy(DESPESAS_ANTIGAS), "proxima_despesa": 8001}

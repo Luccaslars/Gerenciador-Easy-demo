@@ -1,7 +1,7 @@
 # Gerenciador Easy · Demo pública · Python + Playwright + PySide6
 
 [![testes](https://github.com/Luccaslars/Gerenciador-Easy-demo/actions/workflows/testes.yml/badge.svg)](https://github.com/Luccaslars/Gerenciador-Easy-demo/actions)
-![cobertura](https://img.shields.io/badge/cobertura-84%25-brightgreen)
+![cobertura](https://img.shields.io/badge/cobertura-85%25-brightgreen)
 ![lint](https://img.shields.io/badge/lint-ruff-blue)
 ![tipos](https://img.shields.io/badge/tipos-mypy-blue)
 
@@ -15,8 +15,17 @@ sobre um núcleo comum: **Faturamento**, **Cadastro de Multas** (inclusive a NIC
 partir da multa originária) e **Lançamento de Despesa**. Cada uma lê uma planilha, trabalha linha
 a linha num sistema web, decide o que fazer, grava o resultado e **para quando não há certeza**.
 
-Esta demo acompanha a **versão 0.5.0** do Gerenciador Easy (a demo está em `0.5.0-rc.2-demo`), com a
-**interface nova de dezembro de 2026**.
+Esta demo acompanha a **versão 0.7.3** do Gerenciador Easy (a demo está em `0.7.3-demo`).
+
+**O que há de novo em relação à demo 0.5.0:**
+
+- **Tela nova**, escura, com o menu no alto e a coluna **Fila**, que mostra o caminho das linhas.
+- **Pendências** com **O que fazer**, filtro por tipo e os botões **Repetir**, **Resolvido** e **Desfazer**.
+- **Liberar a fila** pela tela depois de conferir um estado incerto, sem linha de comando.
+- **Confirmação antes de iniciar**, com a planilha, os primeiros Autos e a soma dos valores.
+- Planilha que já foi usada: o app oferece **continuar pela cópia** com os resultados.
+- **Mais conferências antes de agir:** documentos e boleto anterior no Faturamento, cliente do avulso, placa e originária
+  no Cadastro, e a primeira despesa de cada fila relida no sistema e comparada com a planilha.
 
 > **Sobre esta versão:** o sistema web, as filiais, os bancos, os clientes e as placas são
 > **fictícios**. O portal "FrotaDemo" incluído aqui reproduz as telas e os obstáculos do sistema
@@ -26,11 +35,15 @@ Esta demo acompanha a **versão 0.5.0** do Gerenciador Easy (a demo está em `0.
 > marca, URL, filial, banco ou dado real. A sequência de etapas, as regras de classificação e as
 > barreiras de segurança seguem o desenho da versão em produção**, em escala reduzida.
 
-| Visão Geral | Página de uma automação (Despesa, fila pronta) |
+| Visão Geral | Tela de uma automação (Despesa, fila pronta) |
 |---|---|
 | ![Visão Geral](docs/img/10-visao-geral.png) | ![Página da Despesa pronta para iniciar](docs/img/05-pagina-despesa-pronta.png) |
 | **Despesa, depois da fila** | **Cadastro, depois da fila** |
 | ![Página da Despesa com o resultado](docs/img/06-pagina-despesa-resultado.png) | ![Página do Cadastro](docs/img/09-pagina-cadastro-resultado.png) |
+
+Pendências, com o que fazer em cada linha, **Repetir** e **Resolvido**:
+
+![Pendências da Despesa](docs/img/13-pendencias.png)
 
 Configurações e ajuda (versão, pastas, atalhos e segurança):
 
@@ -54,7 +67,7 @@ Widget flutuante, sempre por cima: compacto e expandido (com a fila em andamento
 | Evolução | Power Automate Desktop → híbrido PAD + Python → **Python + Playwright** → app com três automações |
 | Como roda hoje | App Windows (PySide6): escolhe a automação e a planilha, mostra a fila, executa com um widget flutuante (Pausar/Parar entre registros, atalho global) e usa o Google Chrome já instalado, com perfil dedicado |
 | Distribuição | Pacote gerado no GitHub Actions (PyInstaller), instalado por usuário sem administrador, com pré-lançamento para homologação |
-| Testes na produção | **~2.200 testes automatizados**, nenhum acessa o sistema real |
+| Testes na produção | **mais de 4 mil testes automatizados**, nenhum acessa o sistema real |
 
 Por automação, pela medição do setor (média mensal; base de 42 h por semana):
 
@@ -92,7 +105,7 @@ libdbus-1-3 libxcb-cursor0`. Sem tela, use `QT_QPA_PLATFORM=offscreen`.
 | `python -m gerenciador` (ou `interface`) | Abre a janela principal. `--saida PASTA`, `--porta N` |
 | `python -m gerenciador demo` | Sobe o portal, gera as planilhas de exemplo e executa. `--automacao cadastro\|despesa\|faturamento\|todas`, `--visivel`, `--lento MS`, `--limite N`, `--instabilidade 0.05`, `--seed N`, `--incerto` |
 | `python -m gerenciador executar planilha.xlsx --automacao despesa --param fornecedor="..."` | Executa uma planilha sua contra um portal já em execução (`--url`, `--aba`) |
-| `python -m gerenciador conferir AUTO-0013 "observação"` | Registra que uma pendência foi conferida no sistema e libera a fila |
+| `python -m gerenciador conferir AUTO-0013 "observação"` | Registra que uma pendência foi conferida no sistema e libera a fila (o mesmo que **Liberar a fila** na tela) |
 | `python -m gerenciador historico` | Mostra as últimas tentativas gravadas no diário |
 | `python -m gerenciador gerar-exemplos dados/` | Gera as planilhas (e os PDFs fictícios) de exemplo de cada automação |
 | `python -m portal_demo` | Sobe só o portal fictício, para abrir no navegador |
@@ -102,42 +115,46 @@ Status, Resultado e Detalhe, o log estruturado (JSON Lines) e o diário SQLite.
 
 ## A interface
 
-![A interface rodando a fila da Despesa, com o widget flutuante e a Visão Geral no fim](docs/img/demo-interface.gif)
+![A interface rodando a fila da Despesa, com o widget flutuante, as Pendências e a Visão Geral no fim](docs/img/demo-interface.gif)
 
-- **Barra lateral** escura com a Visão Geral e uma página por automação, cada uma com ícone e um ponto
-  de situação (azul em andamento, vermelho com pendência). Na base ficam **Configurações** e a versão.
-- **Visão Geral:** um cartão por automação (situação, concluídas, erros, a conferir e restantes, barra de
-  progresso e **Abrir**), a lista **Precisa de atenção** (linhas com erro ou a conferir, com **Ver**) e
-  as **Execuções recentes** (com atalho para a planilha de resultados).
-- **Erro e A conferir nunca se misturam:** Erro (vermelho) é falha sem efeito no sistema, que pode
-  rodar de novo; A conferir (laranja) é o "Verificar" da planilha, que pede conferência antes. Cada um
-  tem o seu número, a sua pílula de filtro e a sua cor, na tela, no widget e no histórico.
-- **Página da automação:** selo de situação no alto; planilha, aba e parâmetros da ficha (por exemplo
-  a pasta das notificações do Cadastro); contagens e progresso; filtros por situação, cada um com a
-  sua contagem; **busca** por Auto ou placa; tabela com caixas de seleção por linha, identificadores
-  inteiros, valores em reais e a linha em andamento destacada; e, no rodapé, o que fazer em cada momento
-  (**Iniciar**, **Pausar / Parar**, **Abrir resultados**, **Salvar resultado como**). "Manual" e
-  "A conferir" aparecem só na tela; a cópia da planilha guarda o resultado de cada linha.
+- **Menu no alto:** Visão Geral, uma tela por automação e Configurações. Um ponto ao lado do nome mostra
+  fila em andamento (azul) ou bloqueio (vermelho).
+- **Visão Geral:** um cartão por automação com os números da fila, a lista de **Pendências** (com o que
+  fazer e **Ver**) e as **Últimas filas** (com atalho para a planilha de resultados).
+- **Tela da automação:** números no alto; uma faixa que diz o que está acontecendo ou o que falta; filtros
+  com contagem; **busca** por placa ou AIT; e a tabela com caixas de seleção, a coluna **Fila**, um botão de
+  copiar em cada identificador e a **Situação**. O **?** ao lado da Situação abre a explicação da linha.
+- **Erro e Verificar nunca se misturam:** Erro (vermelho) é falha sem efeito no sistema, que pode rodar
+  de novo; Verificar (amarelo) pede conferência antes. Cada um tem o seu número e a sua cor.
+- **Confirmação antes de iniciar:** planilha, parâmetro, primeiros Autos, soma dos valores e um aviso se há
+  linhas marcadas que o filtro ou a busca está escondendo. O Enter cai em **Cancelar**.
+- **Se as linhas marcadas mudaram no arquivo** depois de a planilha ser aberta, a fila não começa.
+- **Pendências:** cada linha diz **O que fazer**. **Repetir** roda de novo só as linhas marcadas que podem
+  repetir, numa cópia nova que guarda o resultado das outras. **Resolvido** tira da lista o que a pessoa já
+  conferiu, com observação; **Desfazer** devolve. Se a linha rodar de novo, a marca some sozinha.
+- **Liberar a fila:** depois de um estado incerto, a faixa mostra qual Auto conferir e pede uma observação do
+  que foi visto. A tentativa continua no histórico.
+- **Planilha já usada:** ao abrir de novo a mesma planilha, o app oferece continuar pela cópia com resultados.
 - **Configurações e ajuda:** versão, pastas de resultados e do histórico (com o selo de integridade),
   fornecedores da Despesa (só a lista da demo), atalhos e as regras de segurança em resumo.
-- **Widget flutuante**, sempre por cima e arrastável, compacto ou expandido: progresso, estado colorido,
-  "Auto · etapa" atuais, contagens, Pausar/Continuar, Parar e Abrir app, sem precisar abrir a janela.
-  No fim da fila ficam só "N concluídas · M erros · K a conferir" e o ✕.
+- **Widget flutuante**, sempre por cima e arrastável, compacto ou expandido: "4 de 9", estado colorido,
+  "Auto · etapa" atuais, contagens, Pausar/Continuar, Parar e Abrir app. No fim da fila ficam só as
+  contagens e o ✕.
 - **Atalhos:** `Ctrl+O` escolhe a planilha, `Ctrl+F` busca na tabela, `F1` abre Configurações e ajuda
   e `Ctrl+Alt+P` pausa ou continua a fila (vale em qualquer janela do app, inclusive com o widget em foco).
 - **Pausar e Parar agem entre dois registros.** Uma operação no sistema nunca fica pela metade
   por causa de um clique: o registro em andamento termina, e só então a fila pausa ou encerra. As
-  linhas não executadas continuam **Pendente**.
-- Só uma fila roda por vez; as outras páginas ficam somente para consulta.
+  linhas não executadas continuam **Pendente** e podem rodar depois.
+- Só uma fila roda por vez; as outras telas ficam somente para consulta.
 
 ## As três automações e seus cenários
 
 Cada exemplo gerado por `demo` traz casos pensados para exercitar um desfecho.
 
-### Faturamento (17 linhas)
+### Faturamento (20 linhas)
 
 Pesquisa o Auto na grade de multas, decide se a multa é cobrada pelo contrato (**PADRÃO**) ou à
-parte (**AVULSO**), acerta o lançamento no contrato (Lcto), emite a fatura, gera, salva e
+parte (**AVULSO**), confere os documentos anexados, acerta o lançamento no contrato (Lcto), emite a fatura, gera, salva e
 finaliza o boleto, anexa e envia por e-mail.
 
 | Auto | O que ele mostra |
@@ -151,6 +168,9 @@ finaliza o boleto, anexa e envia por e-mail.
 | 0016 | O Auto aparece duas vezes na grade, uma delas **cancelada**: vale a linha ativa |
 | 0017 | Só existe a linha cancelada: **Multa Cancelada** |
 | 0018 | A **sessão expira** na pesquisa: grava Conexão Perdida, refaz o login e a fila segue |
+| 0019 | Sem o documento da infração: **Falta Documento da Infração**, antes de tocar o contrato |
+| 0020 | Já existe um boleto anexado: **Boleto anterior anexado**, nada é faturado |
+| 0021 | O cliente que o sistema traz no avulso não é o esperado: **Cliente do Avulso Não Confirmado** |
 
 A regra de classificação ([`regras.py`](gerenciador/automacoes/faturamento/regras.py), função
 pura, testada sem navegador):
@@ -170,13 +190,14 @@ Manual** (nada é faturado, nada é desfeito), em vez de virar AVULSO por conta 
 | ![Grade de multas](docs/img/01-grade-multas.png) | ![Lcto no contrato](docs/img/02-lcto-contrato.png) |
 | ![Faturamento padrão](docs/img/03-faturamento-padrao.png) | ![Prévia do boleto](docs/img/04-previa-boleto.png) |
 
-### Cadastro de Multas (11 linhas, com PDFs fictícios)
+### Cadastro de Multas (15 linhas, com PDFs fictícios)
 
 ![Cadastro de multa rodando sozinho no portal fictício](docs/img/demo-cadastro.gif)
 
 Cadastra a multa (ou a **NIC**, a partir da multa originária), anexa a notificação em PDF e
 confere na grade. Valida antes de tocar o portal: enquadramento de 4 dígitos e PDF duplicado.
-O PDF é achado pelo Auto com borda de palavra (AUTO-0201 não casa com AUTO-02010).
+O PDF é achado pelo Auto com borda de palavra (AUTO-0201 não casa com AUTO-02010), e um PDF que cita
+dois Autos da planilha não serve para nenhum. Antes de dizer que a multa já existe, a placa é conferida.
 
 | Auto | Resultado esperado |
 |---|---|
@@ -190,26 +211,34 @@ O PDF é achado pelo Auto com borda de palavra (AUTO-0201 não casa com AUTO-020
 | 0209 | NIC com originária 0210: **NIC Cadastrada** |
 | 0211 | NIC sem originária: **Verificar** "Cadastrar Originária" |
 | 0213 | NIC com originária 0212 que já tem NIC: **Verificar** "Originária com NIC" |
+| 0214 | O Auto já existe com outra placa: **Verificar** "AIT cadastrado com outra placa" |
+| 0215 | NIC cuja originária é de outro veículo: **Verificar** "Conferir Originária" |
+| 0217 | Enquadramento sem valor no sistema: **Verificar**, nada é incluído |
+| 0218 | O PDF cita dois Autos: **Verificar** "Notificação com mais de um AIT no nome" |
 
 Se o portal recusa o cadastro *depois* do ponto sem volta, o resultado é Verificar (o efeito já
 passou); se a grade não mostra a linha esperada depois de incluir, o estado é incerto e a fila para.
 
-### Lançamento de Despesa (8 linhas)
+### Lançamento de Despesa (10 linhas)
 
 ![Lançamento de despesa rodando sozinho no portal fictício](docs/img/demo-despesa.gif)
 
-Lança a despesa da multa paga e anota na planilha o número gerado pelo sistema.
+Lança a despesa da multa paga e anota na planilha o número gerado pelo sistema. A primeira despesa
+lançada em cada fila é reaberta e comparada com a planilha (fornecedor, vencimento e valor): se algo
+estiver diferente, a fila para ali, e não depois de cem lançamentos errados.
 
 | Auto | Resultado esperado |
 |---|---|
 | 0101 | Lança a despesa |
-| 0102 | **Já lançada** |
+| 0102 | **Já lançada**, com o número, o fornecedor, o vencimento e o valor que estão no sistema |
 | 0103 | **Verificar** "Verificar Cadastro" |
 | 0104 | **Verificar** "Falta Órgão Autuador"; a fila segue |
 | 0105 | Nota fiscal: **Concluída** |
 | 0106 | Número atrasado no sistema: reconfere e fica **Concluída** |
 | 0107 | Uma linha cancelada e uma ativa: vale a ativa, **Concluída** |
 | 0108 | Valor com três casas decimais: **Dados insuficientes** |
+| 0109 | Popup desconhecido antes do envio: **Verificar**, com o texto do aviso no Detalhe |
+| 0110 | Enviada, mas o número nunca aparece: **Confirmar Lançamento**; a fila segue sem lançar de novo |
 
 ## Os três desfechos: na dúvida, parar
 
@@ -221,7 +250,7 @@ cai em um de três desfechos, definidos uma vez no fluxo base e iguais nas três
 |---|---|---|
 | **Erro** | Nada foi alterado no sistema (pesquisa, validação, classificação, recusa antes de salvar) | Grava a linha, **recupera o ambiente** (fecha abas, volta à grade) e segue a fila. A linha pode rodar de novo |
 | **Verificar** | O que aconteceu é conhecido, mas pede uma pessoa: Faturamento Manual, Notificação Duplicada, recusa depois do ponto sem volta, boleto ou anexo sem confirmação, Conexão Perdida | Grava a linha com o motivo, recupera o ambiente e segue. Nada é repetido sozinho; depois do ponto sem volta nunca vira Erro repetível |
-| **Estado incerto** | A ação pode ter acontecido e não há como saber: exceção depois de um clique com efeito, e-mail sem confirmação, grade sem a linha esperada | Grava Verificar "Estado incerto \| etapa X" e **para a fila inteira** até alguém conferir no sistema (`conferir`) |
+| **Estado incerto** | A ação pode ter acontecido e não há como saber: exceção depois de um clique com efeito, e-mail sem confirmação, grade sem a linha esperada | Grava Verificar "Estado incerto \| etapa X" e **para a fila inteira** até alguém conferir no sistema (**Liberar a fila** na tela ou `conferir` no terminal) |
 
 ```mermaid
 flowchart TD
@@ -268,15 +297,15 @@ python -m gerenciador demo --automacao faturamento            # volta a rodar
   | `EM_ANDAMENTO`, `RESULTADO_PENDENTE`, `RECUPERACAO_PENDENTE` | não, e **nenhuma fila nova começa** até a conferência |
 
   Uma pendência numa automação bloqueia as outras também.
-- **Política de popups:** só um popup com o texto exato esperado recebe OK; qualquer outro vira
-  falha em vez de ser clicado às cegas.
+- **Política de popups:** só um popup com o texto exato esperado recebe OK; qualquer outro
+  nunca é clicado às cegas: a linha vira Verificar com o texto do aviso.
 - **A grade é lida pelo cabeçalho**, nunca por posição. Linhas canceladas não contam: uma ativa
   segue, duas viram "Mais de um Resultado", nenhuma vira "Multa Cancelada".
 - **Sessão expirada no meio do lote:** a pesquisa só lê, então a queda grava "Conexão Perdida", refaz
   o login e a fila segue. Depois de uma etapa com efeito, a mesma queda segue a tabela dos desfechos.
 - **A planilha original nunca é alterada.** O resultado vai para uma cópia, salva depois de
   **cada** linha. Fórmula numa coluna de identificação não é aceita; cabeçalho repetido ou Auto
-  repetido bloqueiam a importação.
+  repetido (mesmo com hífen, ponto ou espaço diferente) bloqueiam a importação.
 
 O teste `test_paginas_instaveis_nao_duplicam_nada` roda a fila com 15% das páginas falhando ao
 carregar e confere que nenhum Auto ficou com duas faturas ou dois e-mails.
@@ -298,7 +327,7 @@ gerenciador/
 │   ├── faturamento/          #   ficha.py, fluxo.py, executor.py, regras.py
 │   ├── cadastro/             #   ficha.py, fluxo.py, executor.py
 │   └── despesa/              #   ficha.py, fluxo.py, executor.py
-└── interface/                # PySide6: janela, página por ficha, tabela, widget flutuante, QThread da fila
+└── interface/                # PySide6: janela, tela por ficha, tabela, diálogos, widget flutuante, QThread da fila
 portal_demo/                  # sistema web fictício (Flask) usado como alvo
 tests/                        # unitários, fluxos com executores falsos, interface offscreen e ponta a ponta
 ```
@@ -315,9 +344,9 @@ tests/                        # unitários, fluxos com executores falsos, interf
 ## Testes
 
 ```bash
-python -m pytest                # suíte completa (130 testes, ~2 min por causa dos ponta a ponta)
-python -m pytest -m "not e2e"   # só os rápidos, sem navegador (~15 s)
-python -m pytest --cov          # com cobertura (84% do código)
+python -m pytest                # suíte completa (156 testes, ~2 min por causa dos ponta a ponta)
+python -m pytest -m "not e2e"   # só os rápidos, sem navegador (~20 s)
+python -m pytest --cov          # com cobertura (85% do código)
 ruff check .                    # lint
 mypy                            # tipos (sem erros)
 ```
@@ -325,11 +354,11 @@ mypy                            # tipos (sem erros)
 A suíte cobre as regras puras, os fluxos das três automações com executores falsos, o diário e a
 planilha, a interface em modo offscreen (pulada se o PySide6 não estiver instalado) e execuções
 **ponta a ponta** das três automações contra o portal local, inclusive NIC, recusa concorrente no
-Incluir, Parar e páginas instáveis. Nenhum teste acessa sistema real. No GitHub Actions, os testes
+Incluir, Parar, Repetir pela interface e páginas instáveis. Nenhum teste acessa sistema real. No GitHub Actions, os testes
 rodam com `QT_QPA_PLATFORM=offscreen`, os ponta a ponta em passo separado, e o lint (ruff) e os
 tipos (mypy) num job próprio. A cobertura sai no resumo de cada execução do CI.
 
-As capturas deste README são geradas por `python scripts/capturar_telas.py` (portal e interface).
+As capturas deste README são geradas por `python scripts/capturar_telas.py` (portal e interface; o GIF da interface usa o ffmpeg).
 
 ## Da produção para esta demo
 
@@ -344,7 +373,6 @@ As capturas deste README são geradas por `python scripts/capturar_telas.py` (po
 
 ## Próximos passos
 
-- Tela de pendências no app, para conferir uma recuperação sem usar a linha de comando
 - Histórico compartilhado entre computadores (hoje é local: um lote roda em uma máquina por vez)
 - Trocar as pausas fixas que sobraram por esperas por condição
 - Usar um LLM para pré-analisar as linhas em **Verificar** e sugerir a correção ao operador

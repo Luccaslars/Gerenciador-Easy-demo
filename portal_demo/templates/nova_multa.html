@@ -24,6 +24,7 @@
   {% if nic %}
   <label for="valor">Valor da multa</label><input id="valor" name="valor" placeholder="0,00">
   {% else %}
+  <label for="valor">Valor da multa</label><input id="valor" readonly>
   <label for="placa">Placa</label><input id="placa" name="placa">
   <label for="empresa">Empresa</label><input id="empresa" readonly>
   {% endif %}
@@ -34,8 +35,10 @@
   async function consultar(url, alvo, aviso) {
     const r = await fetch(url);
     const campo = document.getElementById(alvo);
-    if (r.ok) { const d = await r.json(); campo.value = d.empresa || d.descricao || ''; }
-    else { campo.value = ''; if (aviso) alert(aviso); }
+    if (r.ok) { const d = await r.json(); campo.value = d.empresa || d.descricao || '';
+      const valor = document.getElementById('valor');
+      if (d.valor && valor.readOnly) valor.value = d.valor; }
+    else { campo.value = ''; if (aviso && r.status === 404) alert(aviso); }
   }
   document.getElementById('enquadramento').addEventListener('change', e =>
     consultar('/api/enquadramento/' + encodeURIComponent(e.target.value.trim()), 'descricao', null));

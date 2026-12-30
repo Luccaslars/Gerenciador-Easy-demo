@@ -1,7 +1,7 @@
-"""Leitura do histórico para a interface, sempre só leitura (SQLite aberto com `mode=ro`).
+"""O histórico visto pela interface. As consultas abrem o SQLite só para leitura (`mode=ro`).
 
-A interface nunca altera o histórico: as pendências bloqueiam a próxima fila até a conferência pela linha de
-comando (`python -m gerenciador conferir`), e a Visão Geral e a página Configurações só mostram o que está lá.
+Três ações escrevem, sempre a pedido da pessoa: `liberar` (registra a conferência e libera a fila), `resolver` e
+`desfazer` (marcam a linha como resolvida por fora). Nenhuma apaga tentativa nem muda a planilha.
 """
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ from pathlib import Path
 
 from ..automacoes.base import status_comuns
 from ..nucleo.config import Config
-from ..nucleo.diario import BLOQUEIA_FILA
+from ..nucleo.diario import BLOQUEIA_FILA, Diario, sha256
+from .situacao import categoria
 
 
 def _abrir(banco: Path) -> sqlite3.Connection:
@@ -27,6 +28,61 @@ def pendencias(cfg: Config) -> list[tuple[str, str, str, str]]:
     with closing(_abrir(cfg.banco)) as conn:
         return conn.execute(f"SELECT automacao, auto, estado, resultado FROM registros WHERE estado IN ({marcas})"
                             " ORDER BY atualizado_em", BLOQUEIA_FILA).fetchall()
+
+
+def liberar(cfg: Config, auto: str, observacao: str) -> list[str]:
+    """Registra que a pessoa conferiu o Auto no portal; a tentativa continua no histórico."""
+    diario = Diario(cfg.banco)
+    try:
+        return diario.confirmar_recuperacao(auto, observacao)
+    finally:
+        diario.fechar()
+
+
+def _marcar(cfg: Config, automacao: str, autos: list[str], observacao: str | None) -> None:
+    diario = Diario(cfg.banco, automacao=automacao)
+    try:
+        for auto in autos:
+            if observacao is None:
+                diario.desfazer_resolvida(auto)
+            else:
+                diario.resolver(auto, observacao)
+    finally:
+        diario.fechar()
+
+
+def resolver(cfg: Config, automacao: str, autos: list[str], observacao: str = "") -> None:
+    _marcar(cfg, automacao, autos, observacao)
+
+
+def desfazer(cfg: Config, automacao: str, autos: list[str]) -> None:
+    _marcar(cfg, automacao, autos, None)
+
+
+def resolvidas(cfg: Config, automacao: str) -> dict[str, tuple[str, str, str]]:
+    """{Auto: (quando, quem, observação)} das linhas marcadas como Resolvido."""
+    if not cfg.banco.exists():
+        return {}
+    try:
+        with closing(_abrir(cfg.banco)) as conn:
+            linhas = conn.execute("SELECT chave, resolvida_em, usuario, observacao FROM resolvidas"
+                                  " WHERE substr(chave, 1, ?) = ?", (len(automacao) + 1, automacao + "|")).fetchall()
+    except sqlite3.Error:   # histórico de uma versão anterior, sem a tabela
+        return {}
+    return {chave.split("|", 1)[1]: (quando_, quem, obs) for chave, quando_, quem, obs in linhas}
+
+
+def copia_anterior(cfg: Config, automacao: str, planilha: Path) -> tuple[datetime, Path] | None:
+    """A cópia mais recente feita a partir deste mesmo arquivo (pelo conteúdo, não pelo nome), se ainda existe."""
+    if not cfg.banco.exists():
+        return None
+    try:
+        with closing(_abrir(cfg.banco)) as conn:
+            achadas = conn.execute("SELECT iniciada_em, saida FROM filas WHERE automacao = ? AND sha256 = ?"
+                                   " ORDER BY rowid DESC", (automacao, sha256(planilha))).fetchall()
+    except (sqlite3.Error, OSError):
+        return None
+    return next(((datetime.fromisoformat(em), Path(s)) for em, s in achadas if Path(s).is_file()), None)
 
 
 def estado(cfg: Config) -> tuple[str, str]:
@@ -45,10 +101,10 @@ def estado(cfg: Config) -> tuple[str, str]:
 
 
 def execucoes(cfg: Config, limite: int = 5, status: dict[str, dict[str, str]] | None = None) -> list[dict]:
-    """As últimas filas: automação, linhas, início, fim, concluídas, erros e a conferir.
+    """As últimas filas: automação, linhas, início, fim, concluídas, erros, verificar e já feitas.
 
     A situação gravada no diário vira Status pela mesma tabela da ficha (`status`, por automação), então os
-    números batem com os da tela: Erro conta como erro e tudo o que vira "Verificar…" conta como a conferir."""
+    números batem com os da tela: Erro conta como erro e o que pede conferência conta como Verificar."""
     if not cfg.banco.exists():
         return []
     sql = ("SELECT execucao, substr(chave, 1, instr(chave, '|') - 1) AS automacao, MIN(registrado_em),"
@@ -62,15 +118,12 @@ def execucoes(cfg: Config, limite: int = 5, status: dict[str, dict[str, str]] | 
             saida = []
             for execucao, a, i, f, n, _ in conn.execute(sql, (limite,)).fetchall():
                 mapa = (status or {}).get(a) or status_comuns("")
-                cont = {"concluidas": 0, "erros": 0, "conferir": 0}
+                cont = {"concluidas": 0, "erros": 0, "conferir": 0, "ja": 0}
                 for situacao, qtd in conn.execute(sql_situacoes, (execucao, a)).fetchall():
                     st = mapa.get(situacao or "", "Erro")
-                    if st == "Concluída":
-                        cont["concluidas"] += qtd
-                    elif st == "Erro":
-                        cont["erros"] += qtd
-                    elif st.casefold().startswith("verificar"):
-                        cont["conferir"] += qtd
+                    grupo = categoria(st, "")
+                    if grupo in cont:
+                        cont[grupo] += qtd
                 saida.append({"automacao": a, "inicio": datetime.fromisoformat(i), "fim": datetime.fromisoformat(f),
                               "linhas": n, **cont})
     except sqlite3.Error:

@@ -8,4 +8,7 @@
   <a class="botao" id="abrir-email" href="/multas/{{ m.id }}/email">E-mail</a>
   <a class="botao" id="abrir-despesa" href="/multas/{{ m.id }}/despesa">Despesa</a>
 </div>
+<div class="card" id="documentos"><h3>Documentos</h3>
+  {% for d in m.documentos %}<p class="documento">{{ d }}</p>{% else %}<p>Nenhum documento.</p>{% endfor %}
+</div>
 {% endblock %}

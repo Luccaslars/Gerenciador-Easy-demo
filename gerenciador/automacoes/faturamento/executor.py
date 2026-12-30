@@ -25,6 +25,7 @@ class ExecutorFaturamento(NavegadorPortal):
         self._pdf_browser: Browser | None = None
         self.etapas.update({
             "PESQUISA": self.pesquisa, "CLASSIFICACAO": self.classificacao, "CONTRATO": self.contrato,
+            "DOCUMENTOS": self.documentos,
             "FATURAMENTO": self.faturamento, "GERAR_BOLETO": self.gerar_boleto, "SALVAR_PDF": self.salvar_pdf,
             "FINALIZAR_BOLETO": self.finalizar_boleto, "ANEXO": self.anexo, "EMAIL": self.email,
         })
@@ -51,6 +52,23 @@ class ExecutorFaturamento(NavegadorPortal):
 
     def classificacao(self, filial: str, situacao_contrato: str, situacao_lct: str) -> dict:
         return classificar_faturamento(filial, situacao_contrato, situacao_lct)
+
+    def documentos(self, auto: str, placa: str) -> dict:
+        """Confere os Documentos da multa antes de faturar (só leitura)."""
+        t = self.aba_temp(f"/multas/{self.ids[auto]}")
+        if t.locator("#documentos").count() != 1:
+            return {"situacao": "ERRO", "resultado_planilha": "Documentos não puderam ser lidos"}
+        nomes = [n.strip() for n in t.locator("#documentos .documento").all_inner_texts()]
+        boletos = [n for n in nomes if n.lower().startswith("boleto") and auto in n]
+        if boletos:
+            return {"situacao": "VERIFICAR", "resultado_planilha": "Boleto anterior anexado",
+                    "detalhe": f"Nada foi faturado. Já está em Documentos: {boletos[0]}"}
+        infracao = [n for n in nomes if auto in n or (placa and placa in n)]
+        if len(infracao) != 1:
+            return {"situacao": "VERIFICAR", "detalhe": "Nada foi faturado",
+                    "resultado_planilha": "Mais de um Documento da Infração" if infracao
+                    else "Falta Documento da Infração"}
+        return {"situacao": "PROCESSAR"}
 
     def contrato(self, auto: str, acao_lct: str) -> dict:
         if acao_lct == "OK":
@@ -93,6 +111,10 @@ class ExecutorFaturamento(NavegadorPortal):
             t.select_option("#filial-emissao", filial_emissao)
         else:
             t.select_option("#item", ITEM_AVULSO[tratamento_avulso])
+            cliente = t.locator("#cliente-avulso").inner_text().strip().upper()
+            if cliente != codigo_cliente.upper():   # só fatura para o cliente da planilha
+                return {"situacao": "VERIFICAR", "resultado_planilha": "Cliente do Avulso Não Confirmado",
+                        "detalhe": f"Nada foi faturado. Planilha: {codigo_cliente}; sistema: {cliente or 'não lido'}"}
         t.select_option("#filial-financeira", filial_financeira)
         t.select_option("#banco", banco_fatura)
         t.click("#gerar-fatura")

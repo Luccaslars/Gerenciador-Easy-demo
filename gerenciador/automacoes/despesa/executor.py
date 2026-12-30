@@ -23,6 +23,7 @@ class ExecutorDespesa(NavegadorPortal):
         self.etapas.update({
             "PESQUISA_DESPESA": self.pesquisa, "ABRIR_DETALHES": self.abrir_detalhes, "PREENCHER": self.preencher,
             "ALTERAR": self.alterar, "CONFIRMAR_DESPESA": self.confirmar, "RECONFERIR_DESPESA": self.reconferir,
+            "LER_DESPESA": self.ler_despesa, "CONFERIR_LANCADA": self.ler_despesa,
         })
 
     @staticmethod
@@ -73,8 +74,8 @@ class ExecutorDespesa(NavegadorPortal):
             if CONFIRMA not in d.vistos and any("FISCAL" in x.upper() for x in d.desconhecidos):
                 # Exigência fiscal (nada foi enviado): preenche só os vazios e clica UMA única vez de novo
                 if t.input_value("#nota-fiscal") or t.input_value("#data-nota"):
-                    return {"situacao": "ERRO", "resultado": "FISCAL_INDETERMINADO",
-                            "resultado_planilha": "Exigência fiscal com a nota já preenchida"}
+                    return {"situacao": "VERIFICAR", "resultado_planilha": "Corrigir Nota Fiscal",
+                            "detalhe": "O sistema pediu a nota fiscal e ela já estava preenchida"}   # nada enviado
                 t.fill("#nota-fiscal", f"{random.randint(0, 999999):06d}")
                 t.fill("#data-nota", vencimento)
                 d.desconhecidos.clear()
@@ -82,16 +83,25 @@ class ExecutorDespesa(NavegadorPortal):
             enviado, desconhecidos = CONFIRMA in d.vistos, list(d.desconhecidos)
         if not enviado and desconhecidos == [AVISO_ORGAO]:
             return {"situacao": "VERIFICAR", "resultado_planilha": "Falta Órgão Autuador"}   # nada enviado
-        if desconhecidos:
-            return {"situacao": "ERRO", "resultado": "ALTERAR_INDETERMINADO",
-                    "resultado_planilha": f"Popup desconhecido no Alterar | {desconhecidos[0][:80]}"}
+        aviso = f"Mensagem do sistema: {desconhecidos[0][:120]}" if desconhecidos else ""
+        if desconhecidos and not enviado:
+            return {"situacao": "VERIFICAR", "resultado_planilha": "Popup desconhecido", "detalhe": aviso}
         if not enviado:
             return {"situacao": "ERRO", "resultado_planilha": "O sistema não pediu confirmação; nada foi enviado"}
         try:
             t.wait_for_url(re.compile(r"/multas(\?|$)"), timeout=self.cfg.timeout_envio_ms)
         except PWTimeout:
             pass   # a confirmação decide pela grade
-        return {"situacao": "PROCESSAR", "enviado": True}
+        return {"situacao": "PROCESSAR", "enviado": True, "detalhe": aviso}   # quem decide é o número na grade
+
+    def ler_despesa(self, auto: str, numero: str) -> dict:
+        """Lê a página da despesa (só leitura). Página de outro Auto ou de outro número não serve."""
+        t = self.aba_temp(f"/despesas/{numero}")
+        ler = lambda campo: t.locator(campo).inner_text().strip() if t.locator(campo).count() == 1 else ""  # noqa: E731
+        if ler("#despesa-numero") != numero or ler("#despesa-auto") != auto:
+            return {"situacao": "ERRO", "resultado_planilha": "Página da despesa não reconhecida"}
+        return {"situacao": "PROCESSAR", "fornecedor": ler("#despesa-fornecedor"),
+                "vencimento": ler("#despesa-vencimento"), "liquido": ler("#despesa-liquido")}
 
     def confirmar(self, auto: str) -> dict:
         t = self.aba_aberta

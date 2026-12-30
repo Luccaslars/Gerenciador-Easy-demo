@@ -1,62 +1,58 @@
 """Paleta central da interface: a única fonte das cores da janela, do widget flutuante e das pinturas.
 
 Nenhum outro arquivo da interface escreve cor à mão: o estilo (QSS), os ícones e as páginas leem daqui.
-Cada situação (informação, atenção, erro, sucesso, neutro e destaque) tem um `Tom` com cinco cores:
-texto/ponto do selo, fundo claro de selo ou faixa, borda da faixa, cor forte dos números e texto de leitura
-longa da faixa. Importar este módulo não executa nenhuma operação.
+Cada situação (informação, atenção, manual, erro, sucesso, neutro e destaque) tem um `Tom` com cinco cores:
+texto e ícone, fundo de selo ou faixa, borda da faixa,
+cor forte dos números e texto de leitura longa da faixa.
+Importar este módulo não executa nenhuma operação.
 """
 from __future__ import annotations
 
 from collections import namedtuple
 
-# Fundo, superfícies e bordas
-FUNDO = "#F4F6F8"
-CARTAO = "#FFFFFF"
-LINHA = "#E3E7EB"
-BORDA_CAMPO = "#D5DBE1"
-SEPARADOR = "#EEF1F3"
-TRILHO = "#E6EAEE"
-HOVER_LINHA = "#F6FAFC"
-LINHA_ATIVA = "#F2FAFE"
-CAIXA_BORDA = "#B8C1CA"
+# Fundo, superfícies e bordas (tema escuro)
+FUNDO = "#18202A"
+TOPO = "#0A0E13"
+PAINEL = "#0D1117"
+CARTAO = "#0D1117"
+ELEVADO = "#25303B"
+ELEVADO_HOVER = "#303D4A"
+LINHA = "#27313C"
+BORDA_CAMPO = "#53616F"
+SEPARADOR = "#1D2630"
+TRILHO = "#2B3641"
+LINHA_ATIVA = "#10283A"
 
 # Textos
-TEXTO = "#1F2328"
-TEXTO_SUAVE = "#667079"
-TEXTO_TERCIARIO = "#8A939C"
-TEXTO_DESATIVADO = "#9CA3AA"
-DESATIVADO_FUNDO = "#F1F3F5"
-DESATIVADO_BORDA = "#E2E6EA"
+TEXTO = "#F2F5F8"
+TEXTO_SUAVE = "#A9B4BF"
+TEXTO_TERCIARIO = "#8D99A5"
+TEXTO_DESATIVADO = "#6B7784"
+DESATIVADO_FUNDO = "#1D2630"
 
 # Marca
 AZUL = "#08ACE5"
-AZUL_ESCURO = "#0479A8"
+AZUL_CLARO = "#6CCBF2"
 AZUL_HOVER = "#22BAEF"
-AZUL_FUNDO = "#E3F5FC"
+AZUL_FUNDO = "#12303F"
+AZUL_CAIXA = "#0B6C93"
 TEXTO_SOBRE_AZUL = "#06161D"
 GRAFITE = "#16181C"
-
-# Barra lateral (gradiente escuro)
-LATERAL_DE = "#1C1F24"
-LATERAL_ATE = "#121417"
-LATERAL_TEXTO = "#C3C8CE"
-LATERAL_HOVER = "#2A2E34"
-LATERAL_GRUPO = "#6E767F"
-LATERAL_RODAPE = "#7C858E"
-LATERAL_PONTO_ERRO = "#EF4444"   # ponto de bloqueio sobre o fundo escuro
+PONTO_ERRO = "#FF5C5C"   # ponto de bloqueio no menu
 
 # Rolagem
-ROLAGEM = "#C7D0D8"
-ROLAGEM_HOVER = "#9DAAB5"
+ROLAGEM = "#3A4754"
+ROLAGEM_HOVER = "#53616F"
 
 Tom = namedtuple("Tom", "texto fundo borda forte faixa")
 TONS = {
-    "informacao": Tom("#04739F", "#E3F5FC", "#BFE6F5", "#0479A8", "#05587A"),
-    "atencao": Tom("#B45309", "#FEF3E2", "#F5C98B", "#B45309", "#8A4B0B"),
-    "erro": Tom("#B91C1C", "#FDECEC", "#F7C6C6", "#DC2626", "#991B1B"),
-    "sucesso": Tom("#147A3A", "#E5F6EC", "#B7E4C7", "#15803D", "#14653A"),
-    "neutro": Tom("#5B646D", "#EDF0F3", "#D9DFE5", "#5B646D", "#39424B"),
-    "destaque": Tom("#5B3FA8", "#F0EBFA", "#D9CEF2", "#6B4BBD", "#4F3797"),   # roxo do "Já feito"
+    "informacao": Tom("#6CCBF2", "#12303F", "#1F4C62", "#4FC1EE", "#D6EFFA"),
+    "atencao": Tom("#FFD84D", "#3A3212", "#5C4F1B", "#FFD84D", "#FFF1BF"),
+    "manual": Tom("#FFAE6B", "#3B2614", "#5E3D20", "#FFAE6B", "#FFE1C7"),
+    "erro": Tom("#FF8A8A", "#43191D", "#6B2A2F", "#FF8A8A", "#FFDADA"),
+    "sucesso": Tom("#5FD39A", "#123225", "#1E513C", "#5FD39A", "#CFF3E1"),
+    "neutro": Tom("#C3CCD5", "#25303B", "#354352", "#F2F5F8", "#E6EBF0"),
+    "destaque": Tom("#B9A6FF", "#2F3566", "#454D8C", "#B9A6FF", "#E9E6FF"),   # lilás do "Já feita" e dos avisos
 }
 
 

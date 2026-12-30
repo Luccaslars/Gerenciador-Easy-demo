@@ -1,9 +1,10 @@
 """Sequência do Faturamento.
 
-    por linha:  PESQUISA → CLASSIFICACAO → CONTRATO → FATURAMENTO
+    por linha:  PESQUISA → CLASSIFICACAO → DOCUMENTOS → CONTRATO → FATURAMENTO
                 → GERAR_BOLETO → SALVAR_PDF → FINALIZAR_BOLETO → ANEXO → EMAIL
 
-O ponto sem volta é a fatura incluída: depois dela, uma falha conhecida vira Verificar com
+DOCUMENTOS só lê: sem um único documento da infração, ou com um boleto daquele Auto já anexado,
+nada é faturado. O ponto sem volta é a fatura incluída: depois dela, uma falha conhecida vira Verificar com
 "fatura incluída; conferir e concluir manualmente", nunca Erro repetível.
 """
 from __future__ import annotations
@@ -35,7 +36,7 @@ FATURAMENTO_MANUAL = {
 
 class FluxoFaturamento(FluxoBase):
     nome = "Faturamento"
-    sem_efeito = frozenset({"CLASSIFICACAO"})
+    sem_efeito = frozenset({"CLASSIFICACAO", "DOCUMENTOS"})
 
     def mensagem_interrupcao(self, etapa: str, dados: dict) -> str:
         if etapa == "CONTRATO":
@@ -117,6 +118,8 @@ class FluxoFaturamento(FluxoBase):
                       "banco_fatura", "tratamento_avulso"):
             ctx[chave] = dados[chave]
 
+        self.exigir_processar(self.passo("DOCUMENTOS", {"auto": item.auto, "placa": str(item.dados.get("placa") or "")},
+                                         etapas), mensagem="Documentos não puderam ser lidos")
         self._contrato(ctx, item, etapas)
         self._faturar(ctx, item, etapas)
         return self._boleto_anexo_email(ctx, item, etapas)

@@ -1,7 +1,7 @@
 """Ícones de linha desenhados com QPainter (sem arquivos de imagem): aplicativo, automações, navegação e ações.
 
-`pixmap(nome, cor, tamanho)` desenha um ícone; `icone_nav(nome)` monta o QIcon da barra lateral com a cor normal e a
-cor do item escolhido. Importar este módulo não executa nenhuma operação.
+`pixmap(nome, cor, tamanho)` desenha um ícone; `caixa(estado)`, a caixa de seleção.
+Importar este módulo não executa nenhuma operação.
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath
 
 from . import paleta
 
-#: ícone de cada automação na barra lateral, na Visão Geral e no cabeçalho
+#: ícone de cada automação na Visão Geral
 ICONE_DA_AUTOMACAO = {"CADASTRO": "documento", "DESPESA": "cartao", "FATURAMENTO": "recibo"}
 _ESCALA = 2   # desenha em 2x para ficar nítido em escala alta
 
@@ -87,6 +87,39 @@ def _desenhar(p: QPainter, nome: str, cor: str, t: float) -> None:
         c.moveTo(17 * u, 14 * u); c.lineTo(17 * u, 20 * u); c.lineTo(4 * u, 20 * u); c.lineTo(4 * u, 7 * u)
         c.lineTo(10 * u, 7 * u)
         p.drawPath(c)
+    elif nome == "copiar":
+        p.drawRoundedRect(r(8, 8, 12, 12), 2 * u, 2 * u)
+        linha(5, 16, 4, 15); linha(4, 15, 4, 5); linha(4, 5, 5, 4); linha(5, 4, 15, 4); linha(15, 4, 16, 5)
+    elif nome == "certo":
+        linha(5, 12, 10, 17); linha(10, 17, 19, 7)
+    elif nome == "xis":
+        linha(6, 6, 18, 18); linha(18, 6, 6, 18)
+    elif nome == "alerta":
+        p.drawPolygon([QPointF(12 * u, 3.5 * u), QPointF(21.5 * u, 20 * u), QPointF(2.5 * u, 20 * u)])
+        linha(12, 10, 12, 14); linha(12, 17, 12, 17.2)
+    elif nome == "repetida":
+        linha(3, 12, 7, 16); linha(7, 16, 15, 7); linha(11, 16, 12, 17); linha(12, 17, 21, 7)
+    elif nome == "mao":
+        linha(4, 20, 8, 19); linha(8, 19, 19, 8); linha(19, 8, 16, 5); linha(16, 5, 5, 16); linha(5, 16, 4, 20)
+    elif nome == "relogio":
+        p.drawEllipse(QPointF(12 * u, 12 * u), 8.5 * u, 8.5 * u)
+        linha(12, 7, 12, 12); linha(12, 12, 15.5, 14)
+    elif nome == "argola":
+        p.setPen(_caneta(cor, 4.4 * u))
+        p.drawEllipse(QPointF(12 * u, 12 * u), 8 * u, 8 * u)
+    elif nome == "circulo":
+        p.drawEllipse(QPointF(12 * u, 12 * u), 7 * u, 7 * u)
+    elif nome == "ajuda":
+        p.drawEllipse(QPointF(12 * u, 12 * u), 9 * u, 9 * u)
+        c = QPainterPath()
+        c.moveTo(9.3 * u, 9.6 * u); c.cubicTo(9.6 * u, 6 * u, 15 * u, 6.4 * u, 14.6 * u, 9.8 * u)
+        c.cubicTo(14.4 * u, 11.6 * u, 12 * u, 11.6 * u, 12 * u, 13.8 * u)
+        p.drawPath(c); linha(12, 16.8, 12, 17)
+    elif nome == "sino":
+        c = QPainterPath()
+        c.moveTo(5 * u, 17 * u); c.cubicTo(8 * u, 14 * u, 6 * u, 4 * u, 12 * u, 4 * u)
+        c.cubicTo(18 * u, 4 * u, 16 * u, 14 * u, 19 * u, 17 * u); c.closeSubpath()
+        p.drawPath(c); linha(10.5, 20.3, 13.5, 20.3)
     elif nome == "baixar":
         linha(12, 4, 12, 15); linha(7, 10, 12, 15); linha(17, 10, 12, 15); linha(5, 20, 19, 20)
 
@@ -109,12 +142,25 @@ def icone(nome: str, cor: str, tamanho: int = 20) -> QIcon:
     return QIcon(pixmap(nome, cor, tamanho))
 
 
-def icone_nav(nome: str) -> QIcon:
-    """QIcon da barra lateral: cor clara no item normal e escura no item escolhido (fundo azul)."""
-    ic = QIcon()
-    ic.addPixmap(pixmap(nome, paleta.LATERAL_TEXTO), QIcon.Mode.Normal, QIcon.State.Off)
-    ic.addPixmap(pixmap(nome, paleta.TEXTO_SOBRE_AZUL), QIcon.Mode.Normal, QIcon.State.On)
-    return ic
+def caixa(estado: str, tamanho: int = 18) -> QPixmap:
+    """Caixa de seleção: "vazia", "marcada" ou "parcial" (cabeçalho com só algumas linhas marcadas)."""
+    pm = QPixmap(tamanho * _ESCALA, tamanho * _ESCALA)
+    pm.setDevicePixelRatio(_ESCALA)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    cheia = estado != "vazia"
+    p.setPen(_caneta(paleta.AZUL_CAIXA if cheia else paleta.BORDA_CAMPO, 1.5))
+    p.setBrush(QColor(paleta.AZUL_CAIXA) if cheia else Qt.BrushStyle.NoBrush)
+    t = float(tamanho)
+    p.drawRoundedRect(QRectF(1, 1, t - 2, t - 2), 4, 4)
+    p.setPen(_caneta(paleta.TEXTO, 2))
+    if estado == "marcada":
+        p.drawPolyline([QPointF(t * .26, t * .52), QPointF(t * .43, t * .69), QPointF(t * .75, t * .32)])
+    elif estado == "parcial":
+        p.drawLine(QPointF(t * .3, t * .5), QPointF(t * .7, t * .5))
+    p.end()
+    return pm
 
 
 def _desenhar_app(p: QPainter, t: float) -> None:

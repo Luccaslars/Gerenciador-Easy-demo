@@ -21,7 +21,7 @@ from .nucleo import logs
 from .nucleo.config import Config
 from .nucleo.diario import Diario
 from .nucleo.fluxo import ItemFila, ParadaSolicitada, ResultadoLinha, ResultadoLote
-from .nucleo.planilha import PlanilhaResultado
+from .nucleo.planilha import PlanilhaResultado, ler_planilha
 
 
 class FilaBloqueada(RuntimeError):
@@ -101,7 +101,10 @@ def pendencias(cfg: Config) -> list[tuple[str, str, str, str]]:
 def executar(ficha: Ficha, planilha_entrada: Path, cfg: Config, *, parametros: dict[str, str] | None = None,
              aba: str | None = None, selecionadas: set[int] | None = None, limite: int | None = None,
              controle: Controle | None = None, eventos: Callable[[Evento], None] | None = None,
-             console: bool = True) -> Resumo:
+             console: bool = True, repetir: set[int] | None = None,
+             esperadas: dict[int, tuple] | None = None) -> Resumo:
+    """`repetir`: linhas já processadas que a pessoa mandou rodar de novo. `esperadas`: assinatura de cada linha
+    marcada como a tela mostrou; se o arquivo mudou nessas linhas, a fila inteira não começa."""
     from playwright.sync_api import sync_playwright
 
     emitir = eventos or (lambda e: None)
@@ -123,8 +126,16 @@ def executar(ficha: Ficha, planilha_entrada: Path, cfg: Config, *, parametros: d
                 f"Fila bloqueada: há registros aguardando conferência de uma execução anterior: {lista}. "
                 "Confira no sistema e rode:  python -m gerenciador conferir <AUTO> \"o que foi verificado\"")
 
+        if esperadas:
+            atuais = {ln.linha: ln.assinatura(ficha.perfil.coluna_resultado)
+                      for ln in ler_planilha(Path(planilha_entrada), ficha.perfil, aba).linhas}
+            mudaram = sorted(n for n, a in esperadas.items() if atuais.get(n) != a)
+            if mudaram:
+                raise FilaBloqueada("A planilha mudou depois de aberta, nas linhas marcadas: "
+                                    f"{', '.join(map(str, mudaram[:10]))}. Nada foi executado; abra o arquivo de novo.")
         planilha = PlanilhaResultado(Path(planilha_entrada), cfg.pasta_resultados, ficha.perfil, ficha.status(),
-                                     aba=aba, selecionadas=selecionadas)
+                                     aba=aba, selecionadas=selecionadas, repetir=repetir)
+        diario.registrar_fila(Path(planilha_entrada), planilha.saida)
         fila: list[ItemFila] = []
         for ln in planilha.aptas():
             if diario.pode_repetir(ln.auto):
@@ -154,10 +165,12 @@ def executar(ficha: Ficha, planilha_entrada: Path, cfg: Config, *, parametros: d
             tipo = f" [{r.info['tipo_faturamento']}]" if r.info.get("tipo_faturamento") else ""
             log.log(nivel, f"{status}{tipo}: {r.resultado_planilha}",
                     extra={"automacao": ficha.chave, "ait": r.auto, "linha": r.linha, "status": r.situacao,
+                           "detalhe": r.detalhe,
                            "etapa": r.etapa_erro, "info": r.info, "estado_diario": estado,
                            "etapas": " > ".join(r.etapas)})
             emitir(Evento("linha_fim", {"auto": r.auto, "linha": r.linha, "status": status,
                                         "resultado": r.resultado_planilha, "situacao": r.situacao,
+                                        "detalhe": r.detalhe,
                                         "interromper": r.interromper_lote}))
 
         lote: ResultadoLote
@@ -169,6 +182,8 @@ def executar(ficha: Ficha, planilha_entrada: Path, cfg: Config, *, parametros: d
                 try:
                     fluxo = ficha.fluxo(executor, planilha, apos_linha=depois, antes_linha=antes, ao_passo=passo,
                                         parametros=parametros)
+                    fluxo.autos_da_planilha = frozenset(
+                        a for ln in planilha.linhas for a in (ln.auto, str(ln.dados.get("originaria") or "")) if a)
                     lote = fluxo.executar_lote(tuple(fila))
                 finally:
                     executor.fechar()

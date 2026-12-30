@@ -12,6 +12,7 @@ validação de cada linha). As regras abaixo valem para todas:
 """
 from __future__ import annotations
 
+import re
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -24,10 +25,12 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .fluxo import ConfirmacaoResultado, ItemFila
-from .texto import normalizar
+from .texto import normalizar, so_letras_e_numeros
 
 PENDENTE, NAO_SELECIONADO = "Pendente", "Não selecionado"
-CORES = {"Concluída": "D6F5DC", "Erro": "FFD8D3", "Verificar": "FFF1C2", "Dados insuficientes": "EEEEEE",
+ETAPAS = "Etapas: "   # na coluna Detalhe: a explicação e, depois dela, o caminho percorrido
+CORES = {"Concluída": "D6F5DC", "Erro": "FFD8D3", "Verificar": "FFF1C2",
+         "Confirmar Lançamento": "FFF1C2", "Dados insuficientes": "EEEEEE",
          "Fazer manualmente": "EEEEEE", NAO_SELECIONADO: "F5F5F5"}
 COR_JA_FEITO = "DDEBFF"
 
@@ -66,10 +69,16 @@ class LinhaPlanilha:
     status: str          # Pendente | Dados insuficientes | Fazer manualmente
     motivo: str = ""
     anterior: str = ""   # Status de uma rodada anterior (planilha de resultado reaproveitada)
+    resultado_anterior: str = ""
+    detalhe_anterior: str = ""   # só a explicação, sem as etapas
 
     @property
     def apta(self) -> bool:
         return self.status == PENDENTE and not self.anterior
+
+    def assinatura(self, ignorar: str | None = None) -> tuple:
+        """O que a tela mostrou desta linha: se mudar no arquivo depois de aberto, a fila não começa."""
+        return tuple(sorted((k, str(v)) for k, v in self.dados.items() if k != ignorar and v is not None))
 
     def item(self) -> ItemFila:
         return ItemFila(self.linha, self.auto, dict(self.dados))
@@ -114,9 +123,12 @@ def _mapear(ws, perfil: PerfilPlanilha) -> tuple[int, dict[str, int]]:
     raise PlanilhaInvalida("Colunas obrigatórias ausentes (" + "; ".join(erros) + ").")
 
 
-def _ler(ws, perfil: PerfilPlanilha, col_status: int | None = None) -> tuple[int, dict[str, int], list[LinhaPlanilha]]:
+def _ler(ws, perfil: PerfilPlanilha, anteriores: dict[str, int | None] | None = None,
+         ) -> tuple[int, dict[str, int], list[LinhaPlanilha]]:
     cabecalho, colunas = _mapear(ws, perfil)
-    linhas, vistos = [], set()
+    linhas: list[LinhaPlanilha] = []
+    vistos: dict[str, int] = {}
+    ant = anteriores or {}
     tipos = {c.chave: c for c in perfil.colunas}
     for r in range(cabecalho + 1, ws.max_row + 1):
         dados = {chave: _valor(ws.cell(row=r, column=col), tipos[chave].identificador)
@@ -124,18 +136,35 @@ def _ler(ws, perfil: PerfilPlanilha, col_status: int | None = None) -> tuple[int
         if not any(v not in (None, "") for v in dados.values()):
             continue
         auto = str(dados.get("auto") or "").upper()
-        if auto and auto in vistos:
-            raise PlanilhaInvalida(f"Auto repetido na planilha: {auto} (linha {r}).")
-        vistos.add(auto)
+        chave = so_letras_e_numeros(auto)   # "AB-123" e "AB123" são o mesmo Auto
+        if chave and chave in vistos:
+            raise PlanilhaInvalida(f"Auto repetido na planilha: {auto} (linhas {vistos[chave]} e {r}).")
+        vistos[chave] = r
         dados["auto"] = auto if dados.get("auto") is not None else None
         status, motivo = perfil.validar(dados)
-        anterior = ""
-        if col_status:
-            anterior = str(ws.cell(row=r, column=col_status).value or "")
+        anterior = resultado = detalhe = ""
+        if ant.get("status"):
+            anterior = str(ws.cell(row=r, column=ant["status"]).value or "").strip()
             if anterior in (PENDENTE, NAO_SELECIONADO, "Dados insuficientes", "Fazer manualmente"):
-                anterior = ""
-        linhas.append(LinhaPlanilha(r, auto, dados, status, motivo, anterior))
+                anterior = ""   # não rodou: continua podendo entrar numa fila
+            if anterior and ant.get("resultado"):
+                resultado = str(ws.cell(row=r, column=ant["resultado"]).value or "")
+            if anterior and ant.get("detalhe"):
+                detalhe = str(ws.cell(row=r, column=ant["detalhe"]).value or "")
+        linhas.append(LinhaPlanilha(r, auto, dados, status, motivo, anterior, resultado, sem_etapas(detalhe)))
     return cabecalho, colunas, linhas
+
+
+def sem_etapas(detalhe: str) -> str:
+    """A explicação da coluna Detalhe, sem o caminho das etapas."""
+    return detalhe.split(ETAPAS, 1)[0].strip(" |")
+
+
+def _anteriores(ws, cabecalho: int, colunas: dict[str, int], perfil: PerfilPlanilha) -> dict[str, int | None]:
+    return {"status": _coluna_por_nome(ws, cabecalho, "Status"),
+            "detalhe": _coluna_por_nome(ws, cabecalho, "Detalhe"),
+            "resultado": colunas.get(perfil.coluna_resultado) if perfil.coluna_resultado
+            else _coluna_por_nome(ws, cabecalho, perfil.nome_resultado)}
 
 
 def _coluna_por_nome(ws, linha: int, nome: str) -> int | None:
@@ -147,9 +176,8 @@ def ler_planilha(caminho: Path, perfil: PerfilPlanilha, aba: str | None = None) 
     """Leitura sem efeito (para a tela mostrar as linhas antes de rodar)."""
     wb = load_workbook(caminho)
     ws = wb[aba] if aba else wb.worksheets[0]
-    cabecalho, _ = _mapear(ws, perfil)
-    col_status = _coluna_por_nome(ws, cabecalho, "Status")
-    cabecalho, colunas, linhas = _ler(ws, perfil, col_status)
+    cabecalho, colunas = _mapear(ws, perfil)
+    cabecalho, colunas, linhas = _ler(ws, perfil, _anteriores(ws, cabecalho, colunas, perfil))
     abas = [w.title for w in wb.worksheets if w.title != ABA_RESUMO]
     return LeituraPlanilha(linhas, colunas, cabecalho, abas, ws.title)
 
@@ -157,15 +185,21 @@ def ler_planilha(caminho: Path, perfil: PerfilPlanilha, aba: str | None = None) 
 ABA_RESUMO = "Resumo Gerenciador"
 
 
+def nome_de_origem(entrada: Path) -> str:
+    """Nome da planilha original, mesmo quando a fila continua de uma cópia ("resultado_x_<data>" -> "x")."""
+    return re.sub(r"^resultado_(.+)_\d{8}_\d{6}_\d{6}$", r"\1", entrada.stem)
+
+
 class PlanilhaResultado:
     """Cópia de resultado de uma execução. Implementa o `Destino` do fluxo."""
 
     def __init__(self, entrada: Path, pasta_saida: Path, perfil: PerfilPlanilha,
                  status_da_situacao: dict[str, str], *, aba: str | None = None,
-                 selecionadas: set[int] | None = None):
+                 selecionadas: set[int] | None = None, repetir: set[int] | None = None):
+        """`repetir`: linhas que já têm resultado e a pessoa mandou rodar de novo; as outras ficam como estão."""
         pasta_saida.mkdir(parents=True, exist_ok=True)
         self.perfil, self.status_da_situacao = perfil, status_da_situacao
-        self.saida = pasta_saida / f"resultado_{entrada.stem}_{datetime.now():%Y%m%d_%H%M%S_%f}.xlsx"
+        self.saida = pasta_saida / f"resultado_{nome_de_origem(entrada)}_{datetime.now():%Y%m%d_%H%M%S_%f}.xlsx"
         shutil.copy(entrada, self.saida)
         self.wb = load_workbook(self.saida)
         if ABA_RESUMO in self.wb.sheetnames:
@@ -173,13 +207,18 @@ class PlanilhaResultado:
         self.ws = self.wb[aba] if aba else self.wb.worksheets[0]
         self.cabecalho, _ = _mapear(self.ws, perfil)
         self.col_status = self._coluna("Status")
-        self.cabecalho, self.colunas, self.linhas = _ler(self.ws, perfil, self.col_status)
+        self.cabecalho, colunas = _mapear(self.ws, perfil)
+        self.cabecalho, self.colunas, self.linhas = _ler(self.ws, perfil,
+                                                         _anteriores(self.ws, self.cabecalho, colunas, perfil))
+        for ln in self.linhas:
+            if ln.linha in (repetir or ()):
+                ln.anterior = ""
         self.col_resultado = (self.colunas[perfil.coluna_resultado] if perfil.coluna_resultado
                               else self._coluna(perfil.nome_resultado))
         self.col_detalhe = self._coluna("Detalhe")
         for ln in self.linhas:
-            if ln.anterior:
-                continue  # resultado de uma rodada anterior: preservado
+            if ln.anterior or ln.linha in (repetir or ()):
+                continue  # resultado de uma rodada anterior: preservado (na repetição, até a linha rodar de novo)
             if ln.status != PENDENTE:
                 self._escrever(ln.linha, ln.status, ln.motivo, "")
             elif selecionadas is not None and ln.linha not in selecionadas:
@@ -218,9 +257,13 @@ class PlanilhaResultado:
         cel = self.ws.cell(row=item.linha, column=self.colunas["auto"]).value
         return str(cel or "").strip().upper() == item.auto
 
-    def registrar(self, item: ItemFila, resultado: str, situacao: str, etapas: tuple[str, ...]) -> ConfirmacaoResultado:
+    def registrar(self, item: ItemFila, resultado: str, situacao: str, etapas: tuple[str, ...],
+                  detalhe: str = "", complemento: str = "") -> ConfirmacaoResultado:
         status = self.status_da_situacao.get(situacao, "Erro")
-        self._escrever(item.linha, status, resultado, " > ".join(etapas))
+        if complemento:
+            status = f"{status} {complemento}"
+        self._escrever(item.linha, status, resultado,
+                       " | ".join(x for x in (detalhe, ETAPAS + " > ".join(etapas)) if x))
         self.wb.save(self.saida)
         # Relê do disco: só conta como gravado o que está no arquivo
         relido = load_workbook(self.saida, read_only=True)
@@ -235,6 +278,8 @@ class PlanilhaResultado:
         contagem: dict[str, int] = {}
         for ln in self.linhas:
             valor = self.ws.cell(row=ln.linha, column=self.col_status).value
+            # "Já lançada Fornecedor 20/12/2026 R$130,16" conta como "Já lançada"
+            valor = next((s for s in self.status_da_situacao.values() if str(valor or "").startswith(s + " ")), valor)
             if valor:
                 contagem[valor] = contagem.get(valor, 0) + 1
         return contagem

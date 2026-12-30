@@ -3,7 +3,7 @@
 <h2>Despesa · <span id="auto-detalhe">{{ m.auto }}</span></h2>
 {% for e in erros %}<p class="erro mensagem-erro">{{ e }}</p>{% endfor %}
 <form method="post" id="form-despesa" class="card" data-orgao="{{ 'sim' if m.orgao else '' }}"
-      data-fiscal="{{ 'sim' if m.exige_nota_fiscal else '' }}">
+      data-fiscal="{{ 'sim' if m.exige_nota_fiscal else '' }}" data-aviso="{{ 'sim' if m.aviso_inesperado else '' }}">
   <p>Placa {{ m.placa }} · Órgão {{ m.orgao or '—' }} · Despesa <span id="numero-despesa">{{ m.despesa or '' }}</span></p>
   <fieldset><legend>Despesa?</legend>
     <label><input type="radio" name="tem_despesa" value="S" id="despesa-sim"> Sim</label>
@@ -30,6 +30,7 @@
     if (form.dataset.fiscal && !document.getElementById('nota-fiscal').value) {
       alert('Exigência FISCAL: informe a nota fiscal e a data da nota.'); return;
     }
+    if (form.dataset.aviso) { alert('Período contábil em revisão. Procure o financeiro.'); return; }
     if (confirm('Confirma Alteração?')) form.submit();
   });
 </script>

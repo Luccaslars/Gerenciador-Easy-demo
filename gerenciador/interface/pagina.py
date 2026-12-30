@@ -1,17 +1,20 @@
 """Tela de uma automação (igual para Cadastro, Despesa e Faturamento).
 
-De cima para baixo: cabeçalho com o selo da situação; faixa de planilha, aba e parâmetros; números e progresso numa
-linha; faixa colorida de avisos; filtros com contagem e busca; a tabela; e o rodapé com os botões do momento (antes,
-durante e depois da fila). **Pausar** e **Parar** só agem entre um registro e outro: quem decide é o controlador.
+De cima para baixo: os quatro números, os parâmetros e a planilha; o aviso do momento; filtros e busca; a lista; e o
+rodapé com o andamento e os botões do momento (antes, durante e depois da fila). Em **Pendências** ficam as linhas com
+Erro ou Verificar, com o que fazer em cada uma, **Repetir** e **Resolvido**. **Pausar** e **Parar** só agem entre um
+registro e outro: quem decide é o controlador.
 """
 from __future__ import annotations
 
 import shutil
+from collections import Counter
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QBrush, QColor
+from PySide6.QtGui import QAction, QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -22,7 +25,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
-    QMessageBox,
+    QMenu,
     QProgressBar,
     QPushButton,
     QTableWidget,
@@ -35,56 +38,62 @@ from ..automacoes.base import Ficha
 from ..controlador import Evento
 from ..nucleo.config import Config
 from ..nucleo.planilha import ler_planilha
-from . import historico, icones, paleta
+from . import dialogos, historico, icones, paleta
 from . import situacao as S
-from .componentes import Faixa, Numero, RotuloEncurtado, Selo, cartao, icone_cartao, rotulo
+from .componentes import Faixa, RotuloEncurtado, numeros, rotulo
+from .dialogos import CANCELAR
 from .tabela import (
+    COPIAVEIS,
     IDENTIFICADORES,
-    PAPEL_APTA,
-    PAPEL_ATIVA,
-    PAPEL_STATUS,
     CaixaDelegate,
+    CopiavelDelegate,
+    LinhaTela,
     SituacaoDelegate,
+    TextoDelegate,
+    TrilhoDelegate,
 )
 from .trabalhador import Trabalhador
 from .util import abrir_pasta
 
-#: filtros na ordem da tela; os de `SEMPRE` aparecem mesmo com zero ("ja" usa o Status da ficha no plural)
-FILTROS = (("todas", "Todas"), ("prontas", "Prontas"), ("manuais", "Manuais"), ("fila", "Na fila"), ("ja", ""),
-           ("concluidas", "Concluídas"), ("erros", "Erros"), ("conferir", "A conferir"))
-SEMPRE = ("todas", "concluidas", "erros")
+#: filtros na ordem da tela; "Todas" aparece sempre, os outros só quando há linha neles
+FILTROS = (("todas", "Todas"), ("prontas", "Prontas"), ("manuais", "Manuais"), ("fila", "Na fila"),
+           ("pendencias", "Pendências"), ("resolvidas", "Resolvidas"))
+COL_CAIXA, COL_FILA = 0, 1
+AUTOS_NA_CONFIRMACAO = 5
 
 
 class PaginaAutomacao(QWidget):
     iniciou = Signal(object)          # esta página
     terminou = Signal(object)
     evento = Signal(object, object)   # (página, Evento): o widget flutuante escuta
-    mudou = Signal(object)            # a situação mudou (barra lateral e Visão Geral se atualizam)
+    mudou = Signal(object)            # a situação mudou (menu e Visão Geral se atualizam)
 
     def __init__(self, ficha: Ficha, cfg: Config, pasta_exemplos: Path) -> None:
         super().__init__()
         self.setObjectName("pagina")
         self.ficha, self.cfg, self.pasta_exemplos = ficha, cfg, pasta_exemplos
+        self.perguntar = dialogos.perguntar           # os testes trocam por uma resposta pronta
         self.trabalhador: Trabalhador | None = None
-        self.linhas_tabela: dict[int, int] = {}       # linha da planilha -> linha da tabela
+        self.linhas: list[LinhaTela] = []
+        self.por_numero: dict[int, int] = {}          # linha da planilha -> posição na lista
         self.contagem: dict[str, int] = {}            # Status -> quantas, na fila atual
         self.total = self.feitas = 0
-        self.saida: str = ""
+        self.saida = ""
         self.agora = self.etapa_atual = ""
-        self.pedido = ""                              # "" | "pausa" | "parada": pedido do operador ainda não atendido
+        self.pedido = ""                              # "" | "pausa" | "parada": pedido ainda não atendido
         self.pausado = False
         self.fim: tuple[str, str] | None = None       # (estado, tom) da última fila desta sessão
         self.fim_em: datetime | None = None
         self.lida_em: datetime | None = None
         self.outra_rodando = False
-        self.pendencias: list[tuple[str, str, str, str]] = []
-        self._mensagem: tuple[str, str] = ("", "informacao")
-        self._linha_ativa: int | None = None
+        self.pendencias: list[tuple[str, str, str, str]] = []            # o que bloqueia a próxima fila
+        self.resolvidas: dict[str, tuple[str, str, str]] = {}
+        self._mensagem: tuple[str, str, str] = ("", "", "neutro")        # título, explicação e tom do aviso
         self._filtro = "todas"
+        self._tipos: set[str] = set()                 # tipos marcados em Pendências; vazio = todos
         self._widgets_param: dict[str, QWidget] = {}
         self._botoes_pasta: list[QPushButton] = []
         self.falha = ""
-        self.silencioso = False                       # testes: sem caixa de diálogo na falha
         self._montado = False
         self.setAcceptDrops(True)
         self._montar()
@@ -92,128 +101,94 @@ class PaginaAutomacao(QWidget):
         self.atualizar_pendencias()
 
     # ---------------------------------------------------------------- montagem
-    def _cartao_campo(self, icone: str, titulo: str, valor: QWidget, *acoes: QWidget) -> QFrame:
-        c = cartao()
-        lay = QHBoxLayout(c)
-        lay.setContentsMargins(14, 10, 14, 10)
-        lay.setSpacing(12)
-        textos = QVBoxLayout()
-        textos.setSpacing(1)
-        textos.addWidget(rotulo(titulo, "rotulo-campo"))
-        textos.addWidget(valor)
-        lay.addWidget(icone_cartao(icone))
-        lay.addLayout(textos, 1)
-        for a in acoes:
-            lay.addWidget(a)
-        return c
-
     def _montar(self) -> None:
-        f = self.ficha
         raiz = QVBoxLayout(self)
-        raiz.setContentsMargins(30, 24, 30, 18)
-        raiz.setSpacing(12)
-
-        cab = QHBoxLayout()
-        textos = QVBoxLayout()
-        textos.setSpacing(2)
-        textos.addWidget(rotulo(f.nome, "titulo"))
-        self.subtitulo = rotulo("", "suave")
-        textos.addWidget(self.subtitulo)
-        cab.addLayout(textos, 1)
-        self.selo = Selo()
-        demo = Selo("Demo", "atencao", ponto=False)
-        demo.setToolTip("Modo demonstração: tudo acontece num portal fictício local, com dados fictícios, "
-                        "e os resultados vão para uma cópia da planilha.")
-        cab.addWidget(self.selo, 0, Qt.AlignmentFlag.AlignTop)
-        cab.addWidget(demo, 0, Qt.AlignmentFlag.AlignTop)
-        raiz.addLayout(cab)
-        self._montar_campos(raiz)
-        self._montar_numeros(raiz)
-        self._montar_filtros(raiz)
-        self._montar_tabela(raiz)
+        raiz.setContentsMargins(32, 18, 32, 18)
+        raiz.setSpacing(16)
+        self._montar_cabecalho(raiz)
+        painel = QFrame()
+        painel.setObjectName("painel")
+        lay = QVBoxLayout(painel)
+        lay.setContentsMargins(0, 0, 0, 10)
+        lay.setSpacing(0)
+        self.faixa = Faixa()
+        self.faixa.acao.connect(self.liberar_fila)
+        lay.addWidget(self.faixa)
+        self._montar_filtros(lay)
+        self._montar_pendencias(lay)
+        self._montar_tabela(lay)
+        raiz.addWidget(painel, 1)
         self._montar_rodape(raiz)
-        self._mensagem = ("Escolha uma planilha .xlsx: arraste para esta tela, use Ctrl+O ou Usar exemplo. Os "
-                          "resultados vão para uma cópia; a planilha original nunca é alterada.", "informacao")
+        self._mensagem = ("Escolha uma planilha .xlsx",
+                          "Arraste para esta tela, use Ctrl+O ou Usar exemplo. Os resultados vão para uma cópia.",
+                          "neutro")
 
-    def _montar_campos(self, raiz: QVBoxLayout) -> None:
-        """Planilha, aba e parâmetros da automação."""
-        f = self.ficha
+    def _montar_cabecalho(self, raiz: QVBoxLayout) -> None:
+        """Números, parâmetros da automação e a planilha com a aba."""
+        cab = QHBoxLayout()
+        cab.setSpacing(24)
+        cab.setContentsMargins(24, 0, 8, 0)
+        self.numeros = numeros(self.ficha.ja_feito)
+        for n in self.numeros.values():
+            cab.addWidget(n)
+        cab.addStretch(1)
+        for p in self.ficha.parametros:
+            coluna = QVBoxLayout()
+            coluna.setSpacing(1)
+            coluna.addWidget(rotulo(p.rotulo, "rotulo-campo"))
+            if p.tipo == "lista":
+                lista = QComboBox()
+                lista.setObjectName("plano")
+                for opcao in p.opcoes:
+                    lista.addItem(opcao.split(" - ", 1)[-1], opcao)
+                lista.currentIndexChanged.connect(lambda _: self._mudou())
+                w: QWidget = lista
+                coluna.addWidget(lista)
+                cab.addLayout(coluna)
+            else:
+                caminho = QLineEdit()
+                caminho.setVisible(False)
+                valor = rotulo("Escolha a pasta", "valor-campo")
+                valor.setToolTip(p.ajuda)
+                coluna.addWidget(valor)
+                b = QPushButton("Pasta…")
+                b.setToolTip(p.ajuda)
+                b.clicked.connect(lambda _=False, campo=caminho: self._escolher_pasta(campo))
+                caminho.textChanged.connect(lambda texto, v=valor: self._mostrar_pasta(v, texto))
+                w = caminho
+                cab.addLayout(coluna)
+                cab.addWidget(b)
+                self._botoes_pasta.append(b)
+            self._widgets_param[p.chave] = w
         self.caminho = QLineEdit()
         self.caminho.setVisible(False)
-        self.nome_planilha = RotuloEncurtado("Nenhuma planilha escolhida", "valor-campo")
+        icone = QLabel()
+        icone.setPixmap(icones.pixmap("documento", paleta.TEXTO_SUAVE, 22))
+        self.nome_planilha = RotuloEncurtado("Nenhuma planilha", "valor-campo")
+        self.nome_planilha.setMinimumWidth(150)
+        self.aba = QComboBox()
+        self.aba.setObjectName("aba")
+        self.aba.setToolTip("Aba da planilha")
+        self.aba.currentIndexChanged.connect(lambda _: self.carregar(trocou_aba=True))
+        arquivo = QVBoxLayout()
+        arquivo.setSpacing(1)
+        arquivo.addWidget(self.nome_planilha)
+        arquivo.addWidget(self.aba)
         self.b_exemplo, self.b_trocar = QPushButton("Usar exemplo"), QPushButton("Escolher")
         self.b_trocar.setToolTip("Escolher ou trocar a planilha (Ctrl+O)")
         self.b_exemplo.clicked.connect(self.usar_exemplo)
         self.b_trocar.clicked.connect(self.trocar_planilha)
-        campos = QHBoxLayout()
-        campos.setSpacing(14)
-        campos.addWidget(self._cartao_campo("documento", "Planilha", self.nome_planilha, self.b_exemplo,
-                                            self.b_trocar), 4)  # o nome da planilha não fica cortado
-        self.aba = QComboBox()
-        self.aba.setMinimumWidth(130)
-        self.aba.currentIndexChanged.connect(lambda _: self.carregar(trocou_aba=True))
-        campos.addWidget(self._cartao_campo("aba", "Aba", self.aba), 1)
-        for p in f.parametros:
-            if p.tipo == "lista":
-                lista = QComboBox()
-                lista.addItems(list(p.opcoes))
-                lista.currentIndexChanged.connect(lambda _: self._mudou())
-                w: QWidget = lista
-                campos.addWidget(self._cartao_campo("lista", p.rotulo + " *", w), 2)
-            else:
-                caminho = QLineEdit()
-                caminho.setVisible(False)
-                valor = rotulo(p.ajuda or f"Escolha {p.rotulo.lower()}", "suave")
-                valor.setWordWrap(True)
-                b = QPushButton("Escolher")
-                b.clicked.connect(lambda _=False, campo=caminho: self._escolher_pasta(campo))
-                caminho.textChanged.connect(lambda txt, v=valor, ajuda=p.ajuda: self._mostrar_pasta(v, txt, ajuda))
-                w = caminho
-                campos.addWidget(self._cartao_campo("pasta", p.rotulo + " *", valor, b), 2)
-                self._botoes_pasta.append(b)
-            if p.ajuda:
-                w.setToolTip(p.ajuda)
-            self._widgets_param[p.chave] = w
-        raiz.addLayout(campos)
-
-    def _montar_numeros(self, raiz: QVBoxLayout) -> None:
-        """Números, progresso e a faixa de avisos."""
-        c_num = cartao()
-        ln = QHBoxLayout(c_num)
-        ln.setContentsMargins(20, 12, 20, 12)
-        ln.setSpacing(30)
-        # "Selecionadas" e não "Total": a fila roda só as linhas marcadas, e a pílula Todas conta a planilha inteira
-        self.n_total = Numero("Selecionadas", paleta.TEXTO)
-        self.n_concluidas = Numero("Concluídas", paleta.TONS["sucesso"].forte)
-        self.n_erros = Numero("Erros", paleta.TONS["erro"].forte)
-        self.n_conferir = Numero(S.ROTULO_A_CONFERIR, paleta.TONS["atencao"].forte)
-        self.n_restantes = Numero("Restantes", paleta.TONS["informacao"].forte)
-        for w in (self.n_total, self.n_concluidas, self.n_erros, self.n_conferir, self.n_restantes):
-            ln.addWidget(w)
-        prog = QVBoxLayout()
-        prog.setSpacing(8)
-        topo = QHBoxLayout()
-        self.agora_rotulo = rotulo("Nenhuma linha processada", "suave")
-        self.pct = rotulo("0/0 · 0%")
-        self.pct.setStyleSheet("font-weight:700;")
-        topo.addWidget(self.agora_rotulo, 1)
-        topo.addWidget(self.pct)
-        self.barra = QProgressBar()
-        self.barra.setTextVisible(False)
-        prog.addLayout(topo)
-        prog.addWidget(self.barra)
-        ln.addLayout(prog, 1)
-        raiz.addWidget(c_num)
-
-        self.faixa = Faixa()
-        raiz.addWidget(self.faixa)
+        cab.addWidget(icone)
+        cab.addLayout(arquivo)
+        cab.addWidget(self.b_exemplo)
+        cab.addWidget(self.b_trocar)
+        raiz.addLayout(cab)
 
     def _montar_filtros(self, raiz: QVBoxLayout) -> None:
-        """Pílulas de filtro com contagem e a busca."""
         filtros = QHBoxLayout()
-        filtros.setSpacing(8)
+        filtros.setContentsMargins(12, 10, 16, 6)
+        filtros.setSpacing(4)
         self.grupo_filtros = QButtonGroup(self)
-        self.grupo_filtros.setExclusive(True)
         self.filtros: dict[str, QPushButton] = {}
         for chave, _ in FILTROS:
             b = QPushButton()
@@ -226,67 +201,107 @@ class PaginaAutomacao(QWidget):
             filtros.addWidget(b)
         filtros.addStretch(1)
         self.busca = QLineEdit()
+        self.busca.setObjectName("busca")
         self.busca.setClearButtonEnabled(True)
         self.busca.setPlaceholderText(self._dica_busca())
-        self.busca.setToolTip("Buscar na tabela (Ctrl+F)")
-        self.busca.setMinimumWidth(250)
+        self.busca.setToolTip("Buscar na lista (Ctrl+F)")
+        self.busca.setMinimumWidth(240)
         self.busca.addAction(QAction(icones.icone("busca", paleta.TEXTO_SUAVE, 16), "", self.busca),
                              QLineEdit.ActionPosition.LeadingPosition)
         self.busca.textChanged.connect(lambda _: self._aplicar_filtro())
         filtros.addWidget(self.busca)
         raiz.addLayout(filtros)
 
+    def _montar_pendencias(self, raiz: QVBoxLayout) -> None:
+        """Linha que só aparece em Pendências e Resolvidas: Tipo, quantas marcadas e os botões."""
+        self.barra_pendencias = QWidget()
+        lay = QHBoxLayout(self.barra_pendencias)
+        lay.setContentsMargins(24, 2, 20, 8)
+        lay.setSpacing(12)
+        self.rotulo_tipo = rotulo("Tipo", "suave")
+        self.b_tipo = QPushButton()
+        self.b_tipo.setObjectName("tipo")
+        self.b_tipo.setMinimumWidth(190)
+        self.menu_tipo = QMenu(self.b_tipo)
+        self.b_tipo.setMenu(self.menu_tipo)
+        self.marcadas_texto = rotulo("", "suave")
+        self.b_repetir, self.b_resolver = QPushButton("Repetir"), QPushButton("Resolvido")
+        self.b_desfazer = QPushButton("Desfazer")
+        self.b_repetir.setToolTip("Rodar de novo só as linhas marcadas, numa cópia nova")
+        self.b_resolver.setToolTip("Tirar das Pendências o que já foi resolvido por fora. Não muda a planilha.")
+        self.b_repetir.clicked.connect(self.repetir)
+        self.b_resolver.clicked.connect(self.resolver)
+        self.b_desfazer.clicked.connect(self.desfazer)
+        for w in (self.rotulo_tipo, self.b_tipo, self.marcadas_texto):
+            lay.addWidget(w)
+        lay.addStretch(1)
+        for b in (self.b_repetir, self.b_resolver, self.b_desfazer):
+            lay.addWidget(b)
+        self.barra_pendencias.setVisible(False)
+        raiz.addWidget(self.barra_pendencias)
+
     def _montar_tabela(self, raiz: QVBoxLayout) -> None:
-        """A tabela das linhas da planilha."""
         f = self.ficha
-        cols = ["Todas", *[r for _, r in f.colunas_tabela], "Situação", "Resultado"]
-        self.col_situacao, self.col_resultado = len(cols) - 2, len(cols) - 1
-        quadro = cartao()
-        ql = QVBoxLayout(quadro)
-        ql.setContentsMargins(8, 4, 8, 4)
-        self.tabela = QTableWidget(0, len(cols))
-        self.tabela.setHorizontalHeaderLabels(cols)
-        cabecalho_caixas = self.tabela.horizontalHeaderItem(0)
-        if cabecalho_caixas is not None:
-            cabecalho_caixas.setToolTip("Marcar ou desmarcar todas as linhas aptas")
-        self.tabela.verticalHeader().setVisible(False)
-        self.tabela.verticalHeader().setDefaultSectionSize(42)
-        self.tabela.setShowGrid(False)
-        self.tabela.setWordWrap(False)
-        self.tabela.setTextElideMode(Qt.TextElideMode.ElideRight)
-        self.tabela.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self.tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.tabela.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.tabela.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        self.tabela.setItemDelegateForColumn(0, CaixaDelegate(self.tabela))
-        self.tabela.setItemDelegateForColumn(self.col_situacao, SituacaoDelegate(f, self.tabela))
-        h = self.tabela.horizontalHeader()
-        # Identificadores, dados e Situação nunca são cortados: quem encolhe é o Resultado;
+        cols = ["", "Fila", *[r for _, r in f.colunas_tabela], "Situação", "Resultado", "O que fazer"]
+        self.col_situacao, self.col_resultado, self.col_fazer = len(cols) - 3, len(cols) - 2, len(cols) - 1
+        t = self.tabela = QTableWidget(0, len(cols))
+        t.setHorizontalHeaderLabels(cols)
+        t.verticalHeader().setVisible(False)
+        t.verticalHeader().setDefaultSectionSize(48)
+        t.setShowGrid(False)
+        t.setTextElideMode(Qt.TextElideMode.ElideRight)
+        t.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        t.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        t.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        base = (lambda: self.linhas, f.ja_feito)
+        t.setItemDelegate(TextoDelegate(*base, t))
+        t.setItemDelegateForColumn(COL_CAIXA, CaixaDelegate(*base, self._estado_da_caixa, t))
+        t.setItemDelegateForColumn(COL_FILA, TrilhoDelegate(*base, t))
+        t.setItemDelegateForColumn(self.col_situacao, SituacaoDelegate(*base, t))
+        for j, (chave, _) in enumerate(f.colunas_tabela, start=2):
+            if chave in COPIAVEIS:
+                t.setItemDelegateForColumn(j, CopiavelDelegate(*base, t))
+        h = t.horizontalHeader()
+        # Identificadores, dados e Situação nunca são cortados: quem encolhe é o Resultado e O que fazer;
         # sem espaço, a tabela rola na horizontal.
         h.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        h.setSectionResizeMode(COL_CAIXA, QHeaderView.ResizeMode.Fixed)
+        h.resizeSection(COL_CAIXA, 44)
         h.setSectionResizeMode(self.col_resultado, QHeaderView.ResizeMode.Stretch)
-        h.setMinimumSectionSize(60)
+        h.setSectionResizeMode(self.col_fazer, QHeaderView.ResizeMode.Stretch)
+        h.setMinimumSectionSize(44)
         h.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         h.setSectionsClickable(True)
-        h.sectionClicked.connect(lambda col: self.alternar_todas() if col == 0 else None)
-        self.tabela.itemChanged.connect(lambda *_: self._mudou())
-        ql.addWidget(self.tabela)
-        raiz.addWidget(quadro, 1)
+        h.sectionClicked.connect(lambda col: self.alternar_todas() if col == COL_CAIXA else None)
+        t.cellClicked.connect(self._clicou)
+        raiz.addWidget(t, 1)
 
     def _montar_rodape(self, raiz: QVBoxLayout) -> None:
-        """Rodapé: os botões dependem do momento (antes, durante, depois da fila)."""
-        f = self.ficha
         rodape = QHBoxLayout()
-        rodape.setSpacing(10)
-        self.rodape_texto = rotulo("")
-        self.rodape_texto.setTextFormat(Qt.TextFormat.RichText)
-        rodape.addWidget(self.rodape_texto, 1)
+        rodape.setSpacing(12)
+        self.estado = rotulo("")
+        self.estado.setStyleSheet("font-weight:800;font-size:14px;")
+        self.rodape_texto = rotulo("", "suave")
+        self.b_pendencias = QPushButton("")
+        self.b_pendencias.setObjectName("link")
+        self.b_pendencias.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.b_pendencias.clicked.connect(lambda: self.filtrar("pendencias"))
+        self.barra = QProgressBar()
+        self.barra.setTextVisible(False)
+        self.barra.setFixedWidth(200)
+        self.pct = rotulo("")
+        self.pct.setStyleSheet("font-weight:700;")
+        for w in (self.estado, self.rodape_texto, self.b_pendencias, self.barra, self.pct):
+            rodape.addWidget(w)
+        rodape.addStretch(1)
         self.b_selecao = QPushButton("Limpar seleção")
-        self.b_iniciar = QPushButton(f.verbo)
+        self.b_iniciar = QPushButton(self.ficha.verbo)
         self.b_iniciar.setObjectName("primario")
         self.b_iniciar.setIcon(icones.icone("iniciar", paleta.TEXTO_SOBRE_AZUL, 16))
-        self.b_pausar = QPushButton("Pausar após o registro atual")
-        self.b_parar = QPushButton("Parar")
+        self.b_pausar, self.b_parar = QPushButton("Pausar"), QPushButton("Parar")
+        self.b_pausar.setToolTip("Pausar depois do registro atual (Ctrl+Alt+P)")
+        self.b_parar.setToolTip("Parar depois do registro atual")
         self.b_parar.setObjectName("perigo")
         self.b_parar.setIcon(icones.icone("parar", paleta.TONS["erro"].texto, 16))
         self.b_abrir = QPushButton("Abrir resultados")
@@ -296,7 +311,7 @@ class PaginaAutomacao(QWidget):
         self.b_salvar.setIcon(icones.icone("baixar", paleta.TEXTO_SOBRE_AZUL, 16))
         self.b_selecao.clicked.connect(self.alternar_todas)
         self.b_iniciar.clicked.connect(self.iniciar)
-        self.b_pausar.clicked.connect(self._alternar_pausa)
+        self.b_pausar.clicked.connect(self.alternar_pausa)
         self.b_parar.clicked.connect(self.parar)
         self.b_abrir.clicked.connect(lambda: abrir_pasta(Path(self.saida).parent if self.saida
                                                          else self.cfg.pasta_resultados))
@@ -306,20 +321,12 @@ class PaginaAutomacao(QWidget):
         raiz.addLayout(rodape)
 
     def _dica_busca(self) -> str:
-        nomes = ["AIT" if "AIT" in r else r if r == "Auto" else r.lower()
-                 for k, r in self.ficha.colunas_tabela if k in IDENTIFICADORES]
+        nomes = ["AIT" if "AIT" in r else r.lower() for k, r in self.ficha.colunas_tabela if k in IDENTIFICADORES]
         return "Buscar " + (", ".join(nomes[:-1]) + " ou " + nomes[-1] if len(nomes) > 1 else "".join(nomes))
 
-    @staticmethod
-    def _abreviar(caminho: str) -> str:
-        partes = Path(caminho).parts if caminho else ()
-        return caminho if len(partes) <= 3 else ".../" + "/".join(partes[-2:])
-
-    def _mostrar_pasta(self, valor: QLabel, texto: str, ajuda: str) -> None:
-        valor.setText(self._abreviar(texto) or ajuda)
-        valor.setObjectName("valor-campo" if texto else "suave")
-        valor.style().unpolish(valor)
-        valor.style().polish(valor)
+    def _mostrar_pasta(self, valor: QLabel, texto: str) -> None:
+        valor.setText(Path(texto).name if texto else "Escolha a pasta")
+        valor.setToolTip(texto)
         self._mudou()
 
     # ---------------------------------------------------------------- situação
@@ -328,24 +335,22 @@ class PaginaAutomacao(QWidget):
         return self.trabalhador is not None
 
     def momento(self) -> str:
-        """antes | durante | depois: decide os botões do rodapé e o subtítulo."""
+        """antes | durante | depois: decide o rodapé."""
         if self.rodando:
             return "durante"
-        if self.fim and not self.selecionadas():
-            return "depois"
-        return "antes"
+        return "depois" if self.fim and not self.selecionadas() else "antes"
 
     def falta_parametro(self) -> str:
         valores = self.parametros()
         return next((p.rotulo for p in self.ficha.parametros if not valores.get(p.chave)), "")
 
     def situacao(self) -> tuple[str, str]:
-        """(texto, tom) do selo do cabeçalho; a Visão Geral usa o mesmo."""
+        """(texto, tom) do estado no rodapé; a Visão Geral usa o mesmo."""
         if self.rodando:
             if self.pedido == "parada":
                 return "Parando…", "atencao"
             if self.pausado:
-                return "Pausado", "atencao"
+                return "Pausada", "atencao"
             if self.pedido == "pausa":
                 return "Pausando…", "atencao"
             return "Executando", "informacao"
@@ -353,251 +358,302 @@ class PaginaAutomacao(QWidget):
             return "Bloqueada", "erro"
         if self.outra_rodando:
             return "Outra fila rodando", "neutro"
-        if not self.tabela.rowCount():
+        if not self.linhas:
             return "Sem planilha", "neutro"
         if self.fim and not self.selecionadas():
             return self.fim
         if self.falta_parametro():
-            return "Falta o parâmetro", "atencao"
+            return f"Falta: {self.falta_parametro()}", "atencao"
         if self.selecionadas():
-            return "Pronta para iniciar", "sucesso"
-        return "Nenhuma linha selecionada", "neutro"
+            return "Pronta", "sucesso"
+        return "Nenhuma linha marcada", "neutro"
 
-    def status_das_linhas(self) -> list[str]:
-        return [self._status(i) for i in range(self.tabela.rowCount())]
+    def grupo(self, linha: LinhaTela) -> str | None:
+        return S.categoria(linha.status, self.ficha.ja_feito)
 
     def contagem_por_grupo(self) -> dict[str, int]:
-        return S.contar(self.status_das_linhas(), self.ficha.ja_feito)
+        return S.contar([ln.status for ln in self.linhas], self.ficha.ja_feito)
 
-    def erros_da_fila(self) -> int:
-        """Linhas com Erro: falharam sem efeito no sistema e podem ser corrigidas e rodadas de novo."""
-        return self.contagem.get("Erro", 0)
-
-    def conferir_da_fila(self) -> int:
-        """Linhas A conferir (o "Verificar" da planilha): podem ter tido efeito e pedem conferência no sistema."""
-        return sum(v for k, v in self.contagem.items() if k.casefold().startswith("verificar"))
-
-    def atencao(self) -> list[tuple[str, str, str, str]]:
-        """Linhas desta sessão com Erro ou A conferir: (selo, tom, auto, resultado)."""
-        saida = []
-        col_auto = 1 + [k for k, _ in self.ficha.colunas_tabela].index("auto")
-        for i in range(self.tabela.rowCount()):
-            grupo = S.categoria(self._status(i), self.ficha.ja_feito)
-            if grupo in ("erros", "conferir"):
-                saida.append(("Erro" if grupo == "erros" else S.ROTULO_A_CONFERIR,
-                              S.TOM_DA_CATEGORIA[grupo],  # o mesmo tom da etiqueta na tabela
-                              self._item(i, col_auto).text(), self._item(i, self.col_resultado).text()))
+    def contagem_da_fila(self) -> dict[str, int]:
+        """Quantas em cada grupo na fila atual (o widget e o resumo do fim)."""
+        saida = S.contar([], self.ficha.ja_feito)
+        for status, n in self.contagem.items():
+            grupo = S.categoria(status, self.ficha.ja_feito)
+            if grupo:
+                saida[grupo] += n
         return saida
 
+    def bloqueia(self, linha: LinhaTela) -> bool:
+        return any(p[0] == self.ficha.chave and p[1] == linha.auto for p in self.pendencias)
+
+    def resolvida(self, linha: LinhaTela) -> bool:
+        return linha.auto in self.resolvidas and self.grupo(linha) in S.PENDENTES and not self.bloqueia(linha)
+
+    def abertas(self) -> list[LinhaTela]:
+        """As Pendências: Erro ou Verificar que ninguém marcou como Resolvido."""
+        return [ln for ln in self.linhas if self.grupo(ln) in S.PENDENTES and not self.resolvida(ln)]
+
+    def fazer(self, linha: LinhaTela) -> tuple[str, bool]:
+        return S.o_que_fazer(linha.status, linha.resultado, self.bloqueia(linha))
+
     def atualizar_pendencias(self) -> None:
-        """Relê as pendências do histórico (só leitura): qualquer pendência bloqueia a próxima fila até `conferir`."""
+        """Relê o histórico: qualquer pendência de conferência bloqueia a próxima fila até ser liberada."""
         try:
             self.pendencias = historico.pendencias(self.cfg)
         except Exception:  # noqa: BLE001 - histórico ilegível: a fila não começa sem conferência
             self.pendencias = [("?", "?", "HISTORICO_ILEGIVEL", "")]
+        self.resolvidas = historico.resolvidas(self.cfg, self.ficha.chave)
         self._mudou()
 
     def pendencias_desta(self) -> list[tuple[str, str, str, str]]:
         return [p for p in self.pendencias if p[0] == self.ficha.chave]
 
-    def texto_bloqueio(self) -> str:
-        if not self.pendencias:
-            return ""
-        lista = ", ".join(f"{auto} ({S.texto_legivel(estado).lower()})" for _, auto, estado, _ in self.pendencias[:3])
-        mais = f" e mais {len(self.pendencias) - 3}" if len(self.pendencias) > 3 else ""
-        exemplo = self.pendencias[0][1]
-        return (f"Fila bloqueada: {lista}{mais} aguarda conferência de uma execução anterior. Confira no portal e "
-                f"rode  python -m gerenciador conferir {exemplo} \"o que foi verificado\"  para liberar.")
-
     def _mudou(self) -> None:
-        """Recalcula o que depende da situação: selo, subtítulo, faixa, filtros, números e rodapé."""
+        """Recalcula o que depende da situação: aviso, filtros, números, lista e rodapé."""
         if not self._montado:
             return
-        self.selo.definir(*self.situacao())
-        mom = self.momento()
-        self.subtitulo.setText({"antes": "Escolha a planilha, confira as linhas aptas e inicie a fila.",
-                                "durante": "Fila em andamento. Pausar e Parar agem só entre um registro e outro.",
-                                "depois": "Fila encerrada. Os resultados estão na cópia da planilha."}[mom])
         self._atualizar_faixa()
         self._atualizar_filtros()
-        self._atualizar_numeros()
-        self._atualizar_rodape(mom)
+        cont = self.contagem_por_grupo()
+        for chave, n in self.numeros.items():
+            n.definir(cont[chave])
+        self._atualizar_rodape()
         ocioso = not self.rodando
         for w in (self.b_exemplo, self.b_trocar, self.aba, *self._botoes_pasta, *self._widgets_param.values()):
             w.setEnabled(ocioso)
+        self.b_exemplo.setVisible(not self.linhas)
+        self.b_trocar.setText("Trocar" if self.linhas else "Escolher")
         self.mudou.emit(self)
 
     def _atualizar_faixa(self) -> None:
-        if self.rodando and not self.fim:
+        if self.rodando:
             if self.pedido == "parada":
-                self.faixa.definir("Parando após o registro atual… A linha em andamento termina antes.", "atencao")
+                self.faixa.definir("Parando depois do registro atual", "A linha em andamento termina antes.", "atencao")
             elif self.pausado:
-                self.faixa.definir("Fila pausada entre dois registros. Clique em Continuar para seguir.", "atencao")
+                self.faixa.definir("Fila pausada", "Clique em Continuar para seguir da próxima linha.", "atencao")
             elif self.pedido == "pausa":
-                self.faixa.definir("Pausando após o registro atual…", "atencao")
+                self.faixa.definir("Pausando depois do registro atual", "", "atencao")
             elif self.agora:
-                agora = " · ".join(x for x in (self.agora, self.etapa_atual) if x)
-                self.faixa.definir(f"Linha {self.feitas + 1} de {self.total} · {agora}", "informacao")
+                self.faixa.definir(f"Linha {self.feitas + 1} de {self.total} · {self.agora}", self.etapa_atual,
+                                   "informacao")
             else:
-                self.faixa.definir("Preparando a fila…", "informacao")
+                self.faixa.definir("Preparando a fila", "Abrindo o navegador e o portal.", "informacao")
             return
-        texto, tom = self._mensagem
-        bloqueio = self.texto_bloqueio()
-        if bloqueio:
-            texto, tom = (f"{texto}  {bloqueio}" if texto and self.fim else bloqueio), "erro"
-        self.faixa.definir(texto, tom)
+        if self.pendencias:
+            automacao, auto, estado, _ = self.pendencias[0]
+            outros = len(self.pendencias) - 1
+            mais = f" (e mais {outros})" if outros else ""
+            onde = "" if automacao == self.ficha.chave else f" em {automacao.capitalize()}"
+            self.faixa.definir(f"Fila bloqueada: confira {auto}{mais}{onde}",
+                               f"{S.texto_legivel(estado)}. Confira no portal se foi feito e depois libere a fila.",
+                               "erro", "Liberar a fila" if auto != "?" else "")
+            return
+        confirmar = sum(1 for ln in self.abertas() if ln.status == S.CONFIRMAR_LANCAMENTO)
+        if confirmar:
+            self.faixa.definir(S.plural(confirmar, "linha", "linhas") + f" em {S.CONFIRMAR_LANCAMENTO}",
+                               "Confira no portal e marque como Resolvido.", "destaque")
+            return
+        self.faixa.definir(*self._mensagem)
+
+    def _no_filtro(self, linha: LinhaTela, chave: str) -> bool:
+        if chave == "resolvidas":
+            return self.resolvida(linha)
+        if chave == "pendencias" and self.resolvida(linha):
+            return False
+        return S.corresponde(chave, linha.status, self.ficha.ja_feito)
 
     def _atualizar_filtros(self) -> None:
-        cont = self.contagem_por_grupo()
-        total = self.tabela.rowCount()
-        ja = self.ficha.ja_feito
         for chave, nome in FILTROS:
-            n = S.contagem_da_pilula(chave, total, cont)
+            n = sum(1 for ln in self.linhas if self._no_filtro(ln, chave))
             b = self.filtros[chave]
-            b.setText(f"{nome or ja + 's'}   {n}")
-            b.setVisible(chave in SEMPRE or n > 0 or chave == self._filtro)
+            b.setText(f"{nome}   {n}")
+            b.setVisible(chave == "todas" or n > 0)
+            if not n and chave == self._filtro != "todas":
+                self.filtrar("todas")
+                return
         self._aplicar_filtro()
 
-    def _atualizar_numeros(self) -> None:
-        if self.rodando or self.fim:
-            total, feitas = self.total, self.feitas
-            self.n_total.definir(total)
-            self.n_concluidas.definir(self.contagem.get("Concluída", 0))
-            self.n_erros.definir(self.erros_da_fila())
-            self.n_conferir.definir(self.conferir_da_fila())
-            self.n_restantes.definir(max(total - feitas, 0))
-        else:
-            total, feitas = len(self.selecionadas()), 0
-            self.n_total.definir(total)
-            for n in (self.n_concluidas, self.n_erros, self.n_conferir):
-                n.definir(0)
-            self.n_restantes.definir(total)
-        self.barra.setMaximum(max(total, 1))
-        self.barra.setValue(feitas)
-        self.pct.setText(f"{feitas}/{total} · {round(100 * feitas / max(total, 1))}%")
-        if self.rodando:
-            agora = " · ".join(x for x in (self.agora, self.etapa_atual) if x)
-            self.agora_rotulo.setText(f"Agora: {agora}" if agora else "Preparando a fila…")
-        elif self.fim and self.fim_em:
-            self.agora_rotulo.setText(f"Encerrada às {self.fim_em:%H:%M}")
-        else:
-            self.agora_rotulo.setText("Nenhuma linha processada")
-
-    def _atualizar_rodape(self, mom: str) -> None:
-        sel = len(self.selecionadas())
+    def _atualizar_rodape(self) -> None:
+        mom, sel = self.momento(), len(self.selecionadas())
+        texto, tom = self.situacao()
+        self.estado.setText(texto)
+        cor = paleta.TEXTO if tom in ("neutro", "sucesso") else paleta.tom(tom).texto
+        self.estado.setStyleSheet(f"font-weight:800;font-size:14px;color:{cor};")
         visiveis = {"antes": (self.b_selecao, self.b_iniciar), "durante": (self.b_pausar, self.b_parar),
                     "depois": (self.b_abrir, self.b_salvar)}[mom]
         for b in (self.b_selecao, self.b_iniciar, self.b_pausar, self.b_parar, self.b_abrir, self.b_salvar):
             b.setVisible(b in visiveis)
+        for w in (self.barra, self.pct):
+            w.setVisible(mom == "durante")
+        abertas = len(self.abertas())
+        self.b_pendencias.setText(S.plural(abertas, "pendência", "pendências"))
+        self.b_pendencias.setVisible(bool(abertas))
         if mom == "antes":
-            total = self.tabela.rowCount()
-            if not total:
-                self.rodape_texto.setText("Arraste uma planilha .xlsx para esta tela ou use Ctrl+O.")
-            else:
-                extra = " · as manuais ficam de fora" if self.contagem_por_grupo()["manuais"] else ""
-                self.rodape_texto.setText(f"<b>{S.plural(sel, 'selecionada', 'selecionadas')}</b> de {total}{extra}")
-            self.b_selecao.setText("Limpar seleção" if sel else "Selecionar todas")
-            self.b_selecao.setEnabled(bool(self._aptas()))
+            self.rodape_texto.setText(f"{S.plural(sel, 'marcada', 'marcadas')} de {len(self.linhas)}"
+                                      if self.linhas else "")
+            self.b_selecao.setText("Limpar seleção" if sel else "Marcar todas")
+            self.b_selecao.setEnabled(any(ln.apta for ln in self.linhas))
             verbo = self.ficha.verbo
             self.b_iniciar.setText(f"{verbo} de {S.plural(sel, 'linha', 'linhas')}" if sel else verbo)
-            self.b_iniciar.setEnabled(bool(sel) and not self.pendencias and not self.outra_rodando
-                                      and not self.falta_parametro())
+            self.b_iniciar.setEnabled(bool(sel) and self.pode_iniciar())
         elif mom == "durante":
-            self.rodape_texto.setText("O widget flutuante acompanha a fila com o app minimizado · Ctrl+Alt+P pausa")
+            self.rodape_texto.setText("")
+            self.barra.setMaximum(max(self.total, 1))
+            self.barra.setValue(self.feitas)
+            self.pct.setText(f"{self.feitas} de {self.total}")
             pausa = bool(self.trabalhador and self.trabalhador.controle.pausado)
-            self.b_pausar.setText("Continuar" if pausa else "Pausar após o registro atual")
+            self.b_pausar.setText("Continuar" if pausa else "Pausar")
             self.b_pausar.setIcon(icones.icone("iniciar" if pausa else "pausa", paleta.TEXTO, 16))
             self.b_pausar.setEnabled(self.pedido != "parada")
             self.b_parar.setEnabled(self.pedido != "parada")
         else:
-            nome = Path(self.saida).name if self.saida else ""
-            self.rodape_texto.setText(f"Resultado gravado numa cópia: <b>{nome}</b>" if nome else "")
+            self.rodape_texto.setText(f"às {self.fim_em:%H:%M}" if self.fim_em else "")
             self.b_salvar.setEnabled(bool(self.saida) and Path(self.saida).is_file())
+
+    def pode_iniciar(self) -> bool:
+        return not (self.rodando or self.pendencias or self.outra_rodando or self.falta_parametro())
 
     def bloquear(self, bloqueado: bool) -> None:
         """Outra automação está rodando: esta página só consulta."""
         self.outra_rodando = bloqueado and not self.rodando
         self._mudou()
 
-    # ---------------------------------------------------------------- tabela
-    def _status(self, i: int) -> str:
-        it = self._item(i, self.col_situacao)
-        return (it.data(PAPEL_STATUS) or it.text()) if it else ""
+    # ---------------------------------------------------------------- lista
+    def _estado_da_caixa(self, linha: LinhaTela) -> bool | None:
+        """Marcada, vazia ou None (sem caixa). Durante a fila ninguém marca nada."""
+        if self.rodando:
+            return None
+        if self._filtro in ("pendencias", "resolvidas"):
+            return linha.escolhida
+        return linha.marcada if linha.apta else None
 
-    def _definir_status(self, i: int, status: str) -> None:
-        it = self._item(i, self.col_situacao)
-        it.setData(PAPEL_STATUS, status)
-        it.setText(S.rotulo_da_situacao(status))
+    def _clicou(self, i: int, coluna: int) -> None:
+        if coluna == COL_CAIXA:
+            self.alternar(i)
+        elif 2 <= coluna < self.col_situacao and self.ficha.colunas_tabela[coluna - 2][0] in COPIAVEIS:
+            it = self.tabela.item(i, coluna)
+            QGuiApplication.clipboard().setText(it.text() if it else "")
 
-    def _item(self, linha: int, coluna: int) -> QTableWidgetItem:
-        """Célula da tabela; toda linha é preenchida inteira em `_preencher`, então a célula sempre existe."""
-        it = self.tabela.item(linha, coluna)
-        if it is None:
-            raise LookupError(f"Célula ({linha}, {coluna}) vazia na tabela")
-        return it
+    def alternar(self, i: int) -> None:
+        """Marca ou desmarca a linha `i`, na fila ou nas Pendências conforme o filtro aberto."""
+        linha = self.linhas[i]
+        estado = self._estado_da_caixa(linha)
+        if estado is None:
+            return
+        if self._filtro in ("pendencias", "resolvidas"):
+            linha.escolhida = not estado
+        else:
+            linha.marcada = not estado
+        self._mudou()
 
-    def _aptas(self) -> list[int]:
-        return [i for i in range(self.tabela.rowCount()) if self._item(i, 0).data(PAPEL_APTA)]
-
-    def _travar_caixas(self, travar: bool) -> None:
-        """Durante a fila as caixas ficam travadas; fora dela, só as aptas são marcáveis."""
-        sinais = self.tabela.blockSignals(True)
-        for i in range(self.tabela.rowCount()):
-            it = self._item(i, 0)
-            apta = bool(it.data(PAPEL_APTA))
-            it.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled if apta and not travar
-                        else Qt.ItemFlag.NoItemFlags)
-        self.tabela.blockSignals(sinais)
-        self._cabecalho_caixas()
-
-    def _cabecalho_caixas(self) -> None:
-        """A coluna das caixas só se chama "Todas" quando há linha marcável; sem caixas, o cabeçalho fica vazio."""
-        cab = self.tabela.horizontalHeaderItem(0)
-        if cab is not None:
-            cab.setText("Todas" if self._aptas() else "")
-
-    def _marcar_ativa(self, i: int | None) -> None:
-        """Destaca a linha em andamento (fundo claro e barra azul); `None` tira o destaque."""
-        anterior = self._linha_ativa
-        self._linha_ativa = i
-        sinais = self.tabela.blockSignals(True)
-        for linha, ativa in ((anterior, False), (i, True)):
-            if linha is None or linha >= self.tabela.rowCount():
-                continue
-            for j in range(self.tabela.columnCount()):
-                it = self._item(linha, j)
-                it.setData(PAPEL_ATIVA, True if ativa else None)
-                it.setBackground(QColor(paleta.LINHA_ATIVA) if ativa else QBrush())
-        self.tabela.blockSignals(sinais)
-
-    def linha_ativa(self) -> int | None:
-        return self._linha_ativa
+    def visiveis(self) -> list[LinhaTela]:
+        return [ln for i, ln in enumerate(self.linhas) if not self.tabela.isRowHidden(i)]
 
     def alternar_todas(self, *_) -> None:
-        if self.rodando:
-            return
-        marcar = not self.selecionadas()
-        sinais = self.tabela.blockSignals(True)
-        for i in self._aptas():
-            it = self._item(i, 0)
-            if it.flags() & Qt.ItemFlag.ItemIsUserCheckable:
-                it.setCheckState(Qt.CheckState.Checked if marcar else Qt.CheckState.Unchecked)
-        self.tabela.blockSignals(sinais)
+        """Marca ou desmarca as linhas que estão na tela; em Todas, sem busca, são todas as aptas."""
+        alvos = [ln for ln in self.visiveis() if self._estado_da_caixa(ln) is not None]
+        marcar = not any(self._estado_da_caixa(ln) for ln in alvos)
+        for ln in alvos:
+            if self._filtro in ("pendencias", "resolvidas"):
+                ln.escolhida = marcar
+            else:
+                ln.marcada = marcar
         self._mudou()
 
     def filtrar(self, chave: str) -> None:
+        """Troca de filtro. O que estava marcado para Repetir ou Resolvido não passa de um filtro para outro."""
+        if chave != self._filtro:
+            for ln in self.linhas:
+                ln.escolhida = False
+            self._tipos.clear()
         self._filtro = chave
         self.filtros[chave].setChecked(True)
-        self._aplicar_filtro()
+        self._mudou()
+
+    def filtrar_tipos(self, tipos: set[str]) -> None:
+        """Mostra só os tipos marcados em Pendências; o que sair da vista é desmarcado."""
+        self._tipos = set(tipos)
+        for ln in self.linhas:
+            if self._tipos and S.tipo_da_pendencia(ln.status, ln.resultado) not in self._tipos:
+                ln.escolhida = False
+        self._mudou()
+
+    def _atualizar_barra_de_pendencias(self) -> None:
+        em_pendencias, em_resolvidas = self._filtro == "pendencias", self._filtro == "resolvidas"
+        self.barra_pendencias.setVisible(em_pendencias or em_resolvidas)
+        self.tabela.setColumnHidden(self.col_fazer, not (em_pendencias or em_resolvidas))
+        self.tabela.setColumnHidden(COL_FILA, em_pendencias or em_resolvidas)
+        cab = self.tabela.horizontalHeaderItem(self.col_fazer)
+        if cab is not None:
+            cab.setText("Resolvido" if em_resolvidas else "O que fazer")
+        if not (em_pendencias or em_resolvidas):
+            return
+        for w in (self.rotulo_tipo, self.b_tipo, self.b_repetir, self.b_resolver):
+            w.setVisible(em_pendencias)
+        self.b_desfazer.setVisible(em_resolvidas)
+        tipos = Counter(S.tipo_da_pendencia(ln.status, ln.resultado) for ln in self.abertas())
+        self._tipos &= set(tipos)
+        self.menu_tipo.clear()
+        for tipo, n in sorted(tipos.items()):
+            acao = self.menu_tipo.addAction(f"{tipo}  ({n})")
+            acao.setCheckable(True)
+            acao.setChecked(tipo in self._tipos)
+            acao.toggled.connect(lambda ligado, t=tipo: self.filtrar_tipos(
+                self._tipos | {t} if ligado else self._tipos - {t}))
+        nome = "Todos os tipos" if not self._tipos else ", ".join(sorted(self._tipos))
+        self.b_tipo.setText("   " + (nome if len(self._tipos) < 2 else f"{len(self._tipos)} tipos"))
+        self.b_tipo.setToolTip(nome)
+        escolhidas = self.escolhidas()
+        self.marcadas_texto.setText(S.plural(len(escolhidas), "marcada", "marcadas") if escolhidas else "")
+        repetiveis = [ln for ln in escolhidas if self.fazer(ln)[1]]
+        self.b_repetir.setEnabled(bool(repetiveis) and self.pode_iniciar())
+        self.b_resolver.setEnabled(any(not self.bloqueia(ln) for ln in escolhidas) and not self.rodando)
+        self.b_desfazer.setEnabled(bool(escolhidas) and not self.rodando)
 
     def _aplicar_filtro(self) -> None:
+        self._atualizar_barra_de_pendencias()
         busca = self.busca.text().strip().casefold()
-        cols = [j for j, (k, _) in enumerate(self.ficha.colunas_tabela, start=1) if k in IDENTIFICADORES]
-        for i in range(self.tabela.rowCount()):
-            ok = S.corresponde(self._filtro, self._status(i), self.ficha.ja_feito)
+        cols = [j for j, (k, _) in enumerate(self.ficha.colunas_tabela, start=2) if k in IDENTIFICADORES]
+        for i, ln in enumerate(self.linhas):
+            ok = self._no_filtro(ln, self._filtro)
+            if ok and self._filtro == "pendencias" and self._tipos:
+                ok = S.tipo_da_pendencia(ln.status, ln.resultado) in self._tipos
             if ok and busca:
                 ok = any(busca in self._item(i, j).text().casefold() for j in cols)
             self.tabela.setRowHidden(i, not ok)
+            self._pintar(i)
+        marcas = [e for ln in self.visiveis() if (e := self._estado_da_caixa(ln)) is not None]
+        cab = self.tabela.horizontalHeaderItem(COL_CAIXA)
+        if cab is not None:
+            estado = "marcada" if marcas and all(marcas) else "parcial" if any(marcas) else "vazia"
+            cab.setIcon(QIcon(icones.caixa(estado)) if marcas else QIcon())
+        self.tabela.viewport().update()
+
+    def _item(self, linha: int, coluna: int) -> QTableWidgetItem:
+        """Célula da lista; `_preencher` cria a linha inteira, então a célula sempre existe."""
+        it = self.tabela.item(linha, coluna)
+        if it is None:
+            raise LookupError(f"Célula ({linha}, {coluna}) vazia na lista")
+        return it
+
+    def _pintar(self, i: int) -> None:
+        """Escreve na tabela o que a linha `i` tem agora."""
+        ln = self.linhas[i]
+        if self._filtro == "resolvidas" and ln.auto in self.resolvidas:
+            quando, quem, obs = self.resolvidas[ln.auto]
+            fazer = " · ".join(x for x in (f"{datetime.fromisoformat(quando):%d/%m %H:%M}", quem, obs) if x)
+        else:
+            fazer = self.fazer(ln)[0] if self.grupo(ln) in S.PENDENTES else ""
+        for coluna, texto, dica in ((self.col_situacao, S.rotulo_da_situacao(ln.status), ln.detalhe or ln.status),
+                                    (self.col_resultado, S.mensagem_legivel(ln.resultado), ln.resultado),
+                                    (self.col_fazer, fazer, fazer)):
+            it = self._item(i, coluna)
+            if it.text() != texto:
+                it.setText(texto)
+            it.setToolTip(dica)
+
+    def linha_ativa(self) -> int | None:
+        return next((i for i, ln in enumerate(self.linhas) if ln.ativa), None)
 
     def focar_busca(self) -> None:
         self.busca.setFocus()
@@ -605,7 +661,8 @@ class PaginaAutomacao(QWidget):
 
     def buscar(self, texto: str) -> None:
         """Mostra só a linha procurada (o "Ver" da Visão Geral usa isto)."""
-        self.filtrar("todas")
+        alvo = next((ln for ln in self.linhas if ln.auto == texto), None)
+        self.filtrar("pendencias" if alvo in self.abertas() else "todas")
         self.busca.setText(texto)
 
     # ---------------------------------------------------------------- planilha
@@ -615,9 +672,8 @@ class PaginaAutomacao(QWidget):
 
     def dropEvent(self, e) -> None:  # noqa: N802
         for u in e.mimeData().urls():
-            if u.toLocalFile().lower().endswith(".xlsx") and not self.rodando:
-                self.caminho.setText(u.toLocalFile())
-                self.carregar()
+            if u.toLocalFile().lower().endswith(".xlsx"):
+                self.abrir_planilha(u.toLocalFile())
                 break
 
     def trocar_planilha(self, *_) -> None:
@@ -626,8 +682,26 @@ class PaginaAutomacao(QWidget):
             return
         arq, _filtro = QFileDialog.getOpenFileName(self, "Planilha", str(Path.cwd()), "Planilhas (*.xlsx)")
         if arq:
-            self.caminho.setText(arq)
-            self.carregar()
+            self.abrir_planilha(arq)
+
+    def abrir_planilha(self, caminho: str) -> None:
+        """Abre o arquivo escolhido. Se ele já foi usado numa fila, pergunta se é para continuar pela cópia."""
+        if self.rodando:
+            return
+        anterior = historico.copia_anterior(self.cfg, self.ficha.chave, Path(caminho))
+        if anterior:
+            quando, copia = anterior
+            r = self.perguntar(self, "Esta planilha já foi usada",
+                               f"Uma fila começou com ela em {quando:%d/%m/%Y às %H:%M}, e os resultados estão em "
+                               f"{copia.name}.\n\nContinuar pela cópia mostra o que já foi feito e o que falta.",
+                               (("continuar", "Continuar pela cópia"), ("mesma", "Usar esta mesmo assim"),
+                                (CANCELAR, "Cancelar")), padrao="continuar", primario="continuar")
+            if r.botao == CANCELAR:
+                return
+            if r.botao == "continuar":
+                caminho = str(copia)
+        self.caminho.setText(caminho)
+        self.carregar()
 
     def _escolher_pasta(self, campo: QLineEdit) -> None:
         pasta = QFileDialog.getExistingDirectory(self, "Pasta", campo.text() or str(Path.cwd()))
@@ -649,27 +723,24 @@ class PaginaAutomacao(QWidget):
         for chave, valor in params.items():
             w = self._widgets_param.get(chave)
             if isinstance(w, QComboBox):
-                w.setCurrentText(valor)
+                w.setCurrentIndex(max(w.findData(valor), 0))
             elif isinstance(w, QLineEdit):
                 w.setText(valor)
         self.caminho.setText(str(planilha))
         self.carregar()
 
     def carregar(self, trocou_aba: bool = False) -> None:
-        if self.rodando:
+        if self.rodando or not self.caminho.text().strip():
             return
         caminho = Path(self.caminho.text().strip())
-        if not caminho.is_file():
-            if self.caminho.text().strip():
-                self._mensagem = (f"Arquivo não encontrado: {caminho.name}", "erro")
-                self._mudou()
-            return
         try:
+            if not caminho.is_file():
+                raise FileNotFoundError(f"arquivo não encontrado ({caminho.name})")
             leitura = ler_planilha(caminho, self.ficha.perfil, self.aba.currentText() if trocou_aba else None)
-        except Exception as exc:  # noqa: BLE001 - a mensagem da planilha inválida vai para a tela
-            self._limpar_tabela()
+        except Exception as exc:  # noqa: BLE001 - o motivo vai para a tela
+            self._limpar()
             self.nome_planilha.setText(caminho.name)
-            self._mensagem = (f"Planilha não pôde ser lida: {S.mensagem_legivel(str(exc))}", "erro")
+            self._mensagem = ("A planilha não pôde ser lida", S.mensagem_legivel(str(exc)), "erro")
             self._mudou()
             return
         if not trocou_aba:
@@ -681,98 +752,137 @@ class PaginaAutomacao(QWidget):
         self.nome_planilha.setText(caminho.name)
         self._preencher(leitura)
 
-    def _limpar_tabela(self) -> None:
-        self._marcar_ativa(None)
+    def _limpar(self) -> None:
         self.tabela.setRowCount(0)
-        self.linhas_tabela.clear()
+        self.linhas.clear()
+        self.por_numero.clear()
         self.contagem.clear()
         self.total = self.feitas = 0
+        self.saida = ""
         self.fim = self.fim_em = None
+        self._tipos.clear()
+
+    @property
+    def pronta(self) -> str:
+        return f"Pronta para {S.VERBO_PRONTA.get(self.ficha.chave, 'processar')}"
 
     def _preencher(self, leitura) -> None:
-        sinais = self.tabela.blockSignals(True)
-        self._limpar_tabela()
-        self.tabela.setRowCount(len(leitura.linhas))
-        pronta = f"Pronta para {S.VERBO_PRONTA.get(self.ficha.chave, 'processar')}"
-        for i, ln in enumerate(leitura.linhas):
-            self.linhas_tabela[ln.linha] = i
-            caixa = QTableWidgetItem()
-            caixa.setData(PAPEL_APTA, ln.apta)
-            caixa.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled if ln.apta
-                           else Qt.ItemFlag.NoItemFlags)
-            caixa.setCheckState(Qt.CheckState.Checked if ln.apta else Qt.CheckState.Unchecked)
-            caixa.setData(Qt.ItemDataRole.UserRole, ln.linha)
-            self.tabela.setItem(i, 0, caixa)
-            for j, (chave, _) in enumerate(self.ficha.colunas_tabela, start=1):
-                self.tabela.setItem(i, j, QTableWidgetItem(S.texto_da_celula(chave, ln.dados.get(chave))))
-            self.tabela.setItem(i, self.col_situacao, QTableWidgetItem())
-            self._definir_status(i, pronta if ln.apta else (ln.anterior or ln.status))
-            res = QTableWidgetItem(S.mensagem_legivel(ln.motivo))
-            res.setToolTip(res.text())
-            self.tabela.setItem(i, self.col_resultado, res)
-        self.tabela.blockSignals(sinais)
-        self._cabecalho_caixas()
-        self.saida = ""
+        self._limpar()
+        for ln in leitura.linhas:
+            tela = LinhaTela(ln, self.pronta if ln.apta else (ln.anterior or ln.status),
+                             ln.resultado_anterior or ln.motivo, ln.detalhe_anterior, marcada=ln.apta)
+            if ln.anterior and self.grupo(tela) is None:   # Status que o aplicativo não escreve: não adivinhar
+                tela.detalhe = f"Status escrito na planilha: {ln.anterior}"
+                tela.status = "Verificar"
+            self.por_numero[ln.linha] = len(self.linhas)
+            self.linhas.append(tela)
+        self.tabela.setRowCount(len(self.linhas))
+        for i, linha in enumerate(self.linhas):
+            for j in range(self.tabela.columnCount()):
+                self.tabela.setItem(i, j, QTableWidgetItem())
+            for j, (chave, _) in enumerate(self.ficha.colunas_tabela, start=2):
+                self._item(i, j).setText(S.texto_da_celula(chave, linha.origem.dados.get(chave)))
         self.lida_em = datetime.now()
         cont = self.contagem_por_grupo()
         partes = [S.plural(cont["prontas"], "pronta", "prontas")]
         if cont["manuais"]:
-            partes.append(S.plural(cont["manuais"], "manual", "manuais") + " (veja a coluna Resultado)")
-        outras = len(leitura.linhas) - cont["prontas"] - cont["manuais"]
+            partes.append(S.plural(cont["manuais"], "manual", "manuais"))
+        outras = len(self.linhas) - cont["prontas"] - cont["manuais"]
         if outras:
             partes.append(f"{outras} com resultado anterior")
-        lista = ", ".join(partes[:-1]) + " e " + partes[-1] if len(partes) > 1 else partes[0]
-        self._mensagem = (f"{S.plural(len(leitura.linhas), 'linha importada', 'linhas importadas')}: {lista}. "
-                          "Os resultados vão para uma cópia da planilha.", "informacao")
-        self._mudou()
+        self._mensagem = (f"{S.plural(len(self.linhas), 'linha', 'linhas')}: {', '.join(partes)}",
+                          "A planilha original não é alterada: os resultados vão para uma cópia.", "neutro")
+        self.filtrar("todas")
 
     # ---------------------------------------------------------------- execução
     def parametros(self) -> dict[str, str]:
         saida = {}
         for chave, w in self._widgets_param.items():
-            saida[chave] = w.currentText() if isinstance(w, QComboBox) else w.text().strip()  # type: ignore
+            if isinstance(w, QComboBox):
+                saida[chave] = w.currentData() or ""
+            elif isinstance(w, QLineEdit):
+                saida[chave] = w.text().strip()
         return saida
 
+    def marcadas(self) -> list[LinhaTela]:
+        return [ln for ln in self.linhas if ln.apta and ln.marcada]
+
     def selecionadas(self) -> set[int]:
-        return {self._item(i, 0).data(Qt.ItemDataRole.UserRole) for i in range(self.tabela.rowCount())
-                if self._item(i, 0).data(PAPEL_APTA)
-                and self._item(i, 0).checkState() == Qt.CheckState.Checked}
+        """Números das linhas da planilha marcadas para a fila."""
+        return {ln.origem.linha for ln in self.marcadas()}
+
+    def escolhidas(self) -> list[LinhaTela]:
+        """Linhas marcadas em Pendências ou Resolvidas."""
+        return [ln for ln in self.linhas if ln.escolhida and self._no_filtro(ln, self._filtro)]
+
+    def texto_da_confirmacao(self, linhas: list[LinhaTela]) -> str:
+        """O que a pessoa confere antes de começar: arquivo, parâmetro, primeiros Autos, soma e o que não aparece."""
+        autos = ", ".join(ln.auto for ln in linhas[:AUTOS_NA_CONFIRMACAO])
+        resto = len(linhas) - AUTOS_NA_CONFIRMACAO
+        partes = [f"Planilha: {Path(self.caminho.text()).name}",
+                  *[f"{p.rotulo}: {self.parametros()[p.chave]}" for p in self.ficha.parametros if p.tipo == "lista"],
+                  f"Primeiras: {autos}" + (f" e mais {resto}" if resto > 0 else "")]
+        if self.ficha.chave == "DESPESA":
+            soma = sum((Decimal(ln.origem.dados["valor_txt"].replace(".", "").replace(",", ".")) for ln in linhas),
+                       Decimal(0))
+            partes.append(f"Soma: {S.texto_da_celula('valor', soma)}")
+        escondidas = len([ln for ln in linhas if self.tabela.isRowHidden(self.por_numero[ln.origem.linha])])
+        if escondidas:
+            verbo = S.plural(escondidas, "linha marcada não aparece", "linhas marcadas não aparecem")
+            partes.append(f"Atenção: {verbo} na tela por causa do filtro ou da busca.")
+        return "\n".join(partes)
 
     def iniciar(self, *_) -> None:
-        if self.rodando or self.outra_rodando:
+        self._comecar(self.marcadas(), repeticao=False)
+
+    def repetir(self, *_) -> None:
+        """Roda de novo só as escolhidas que podem ser repetidas; as outras linhas ficam como estão."""
+        self._comecar([ln for ln in self.escolhidas() if self.fazer(ln)[1]], repeticao=True)
+
+    def _comecar(self, linhas: list[LinhaTela], repeticao: bool) -> None:
+        if self.rodando or self.outra_rodando or not linhas:
             return
         erros = self.ficha.validar_parametros(self.parametros())
         if erros:
-            QMessageBox.warning(self, "Parâmetros", "\n".join(erros))
-            return
-        sel = self.selecionadas()
-        if not sel:
-            QMessageBox.information(self, "Sem linhas", "Marque ao menos uma linha apta.")
+            dialogos.avisar(self, "Falta escolher", "\n".join(erros))
             return
         self.atualizar_pendencias()
         if self.pendencias:   # o controlador também bloqueia; aqui a tela só evita o clique inútil
-            QMessageBox.warning(self, self.ficha.nome, self.texto_bloqueio())
             return
-        self.contagem.clear()
-        self.feitas, self.total, self.saida = 0, len(sel), ""
-        self.agora = self.etapa_atual = self.pedido = ""
-        self.pausado, self.fim, self.fim_em = False, None, None
-        sinais = self.tabela.blockSignals(True)
-        for linha in sel:
-            self._definir_status(self.linhas_tabela[linha], S.NA_FILA)
-        self.tabela.blockSignals(sinais)
-        t = Trabalhador(self.ficha, Path(self.caminho.text()), self.cfg, self.parametros(),
-                        self.aba.currentText() or None, sel, self)
+        n = S.plural(len(linhas), "linha", "linhas")
+        titulo = f"Repetir {n}?" if repeticao else f"{self.ficha.verbo} de {n}?"
+        texto = self.texto_da_confirmacao(linhas)
+        fora = len(self.escolhidas()) - len(linhas) if repeticao else 0
+        if fora:
+            texto += "\nFica de fora, porque não pode ser repetida: " + S.plural(fora, "marcada", "marcadas") + "."
+        verbo = "Repetir" if repeticao else "Iniciar"
+        if self.perguntar(self, titulo, texto, ((CANCELAR, "Cancelar"), ("sim", verbo)),
+                          primario="sim").botao != "sim":
+            return
+        # a fila continua da última cópia, para o resultado das filas anteriores não se perder
+        fonte = Path(self.saida) if self.saida and Path(self.saida).is_file() else Path(self.caminho.text())
+        numeros_ = {ln.origem.linha for ln in linhas}
+        esperadas = {ln.origem.linha: ln.origem.assinatura(self.ficha.perfil.coluna_resultado) for ln in linhas}
+        self._entrar_na_fila(linhas)
+        t = Trabalhador(self.ficha, fonte, self.cfg, self.parametros(), self.aba.currentText() or None, numeros_, self,
+                        repetir=numeros_ if repeticao else None, esperadas=esperadas)
         t.evento.connect(self._ao_evento)
         t.falhou.connect(self._ao_falhar)
         t.finished.connect(self._ao_terminar)
         self.trabalhador = t
-        self._travar_caixas(True)
-        self._mudou()
+        self.filtrar("todas")
         self.iniciou.emit(self)
         t.start()
 
-    def _alternar_pausa(self) -> None:
+    def _entrar_na_fila(self, linhas: list[LinhaTela]) -> None:
+        self.contagem.clear()
+        self.feitas, self.total = 0, len(linhas)
+        self.agora = self.etapa_atual = self.pedido = self.falha = ""
+        self.pausado, self.fim, self.fim_em = False, None, None
+        for ln in linhas:
+            ln.entrar_na_fila()
+
+    def alternar_pausa(self, *_) -> None:
         """Pede a pausa (ou a retomada). A pausa só vale entre dois registros: o controlador atende lá."""
         if self.trabalhador and self.pedido != "parada":
             c = self.trabalhador.controle
@@ -783,17 +893,15 @@ class PaginaAutomacao(QWidget):
             self.evento.emit(self, Evento("pausa_pedida" if c.pausado else "retomada_pedida"))
             self._mudou()
 
-    alternar_pausa = _alternar_pausa
-
     def pausar(self) -> None:
         if self.trabalhador and not self.trabalhador.controle.pausado:
-            self._alternar_pausa()
+            self.alternar_pausa()
 
     def continuar(self) -> None:
         if self.trabalhador and self.trabalhador.controle.pausado:
-            self._alternar_pausa()
+            self.alternar_pausa()
 
-    def parar(self) -> None:
+    def parar(self, *_) -> None:
         """Pede a parada: a linha em andamento termina e a fila acaba antes da próxima."""
         if self.trabalhador and self.pedido != "parada":
             self.trabalhador.controle.parar()
@@ -801,71 +909,46 @@ class PaginaAutomacao(QWidget):
             self.evento.emit(self, Evento("parada_pedida"))
             self._mudou()
 
-    def _devolver_fila(self) -> None:
-        """Linhas que ficaram "Na fila" (parada ou falha antes do início) voltam a ser prontas: não rodaram."""
-        pronta = f"Pronta para {S.VERBO_PRONTA.get(self.ficha.chave, 'processar')}"
-        sinais = self.tabela.blockSignals(True)
-        for i in range(self.tabela.rowCount()):
-            if S.categoria(self._status(i), self.ficha.ja_feito) in ("fila", "andamento"):
-                self._definir_status(i, pronta)
-        self.tabela.blockSignals(sinais)
-
     def _ao_falhar(self, msg: str) -> None:
-        self._devolver_fila()
-        self.fim = (S.INTERROMPIDA, "erro") if self.feitas else None
-        self._mensagem = (S.mensagem_legivel(msg), "erro")
         self.falha = S.mensagem_legivel(msg)
-        if not self.silencioso:
-            QMessageBox.warning(self, self.ficha.nome, self.falha)
+        if self.feitas:
+            self.fim, self.fim_em = (S.INTERROMPIDA, "erro"), datetime.now()
+        self._mensagem = ("A fila não terminou" if self.feitas else "A fila não começou", self.falha, "erro")
 
     def _ao_terminar(self) -> None:
         self.trabalhador = None
-        self._marcar_ativa(None)
-        self._devolver_fila()
+        for ln in self.linhas:
+            if self.grupo(ln) in ("fila", "andamento"):   # parada ou falha antes da vez dela: não rodou
+                ln.sair_da_fila()
+            ln.marcada = ln.escolhida = ln.ativa = False
+            ln.antes = None
         self.pedido, self.pausado, self.agora, self.etapa_atual = "", False, "", ""
-        # as linhas que rodaram deixam de ser aptas; as aptas que sobraram continuam marcáveis, desmarcadas
-        sinais = self.tabela.blockSignals(True)
-        for i in range(self.tabela.rowCount()):
-            it = self._item(i, 0)
-            if not self._status(i).startswith("Pronta para"):
-                it.setData(PAPEL_APTA, False)
-            it.setCheckState(Qt.CheckState.Unchecked)
-        self.tabela.blockSignals(sinais)
-        self._travar_caixas(False)
         self.atualizar_pendencias()
         self.terminou.emit(self)
 
-    def resumo_fim(self, contagem: dict[str, int]) -> str:
-        """"N concluídas · M erros" (+ a conferir e já feitas), o mesmo texto do widget."""
-        conferir = sum(v for k, v in contagem.items() if k.casefold().startswith("verificar"))
-        return S.resumo(contagem.get("Concluída", 0), contagem.get("Erro", 0), conferir,
-                        contagem.get(self.ficha.ja_feito, 0), self.ficha.ja_feito)
+    def resumo_fim(self) -> str:
+        """"N concluídas · M erros" (+ verificar e já feitas), o mesmo texto do widget."""
+        c = self.contagem_da_fila()
+        return S.resumo(c["concluidas"], c["erros"], c["conferir"], c["ja"], self.ficha.ja_feito)
 
     def _ao_evento(self, e: Evento) -> None:
         d = e.dados
+        i = self.por_numero.get(d.get("linha", -1))
         if e.tipo == "inicio":
             self.total, self.saida = d["total"], d["saida"]
         elif e.tipo == "linha_inicio":
-            i = self.linhas_tabela.get(d["linha"])
             self.agora, self.etapa_atual = d["auto"], ""
             if i is not None:
-                sinais = self.tabela.blockSignals(True)
-                self._definir_status(i, S.EM_ANDAMENTO.get(self.ficha.chave, "Processando…"))
-                self.tabela.blockSignals(sinais)
-                self._marcar_ativa(i)
-                self.tabela.scrollToItem(self._item(i, 0))
+                self.linhas[i].status = S.EM_ANDAMENTO.get(self.ficha.chave, "Processando…")
+                self.linhas[i].ativa = True
+                self.tabela.scrollToItem(self._item(i, COL_FILA))
         elif e.tipo == "etapa":
             self.agora, self.etapa_atual = d["auto"], S.nome_etapa(d["etapa"])
         elif e.tipo == "linha_fim":
-            i = self.linhas_tabela.get(d["linha"])
             if i is not None:
-                self._marcar_ativa(None)
-                sinais = self.tabela.blockSignals(True)
-                self._definir_status(i, d["status"])
-                res = self._item(i, self.col_resultado)
-                res.setText(S.mensagem_legivel(d["resultado"] or ""))
-                res.setToolTip(res.text())
-                self.tabela.blockSignals(sinais)
+                ln = self.linhas[i]
+                ln.ativa, ln.status = False, d["status"]
+                ln.resultado, ln.detalhe = d["resultado"] or "", d.get("detalhe") or ""
             self.feitas += 1
             self.contagem[d["status"]] = self.contagem.get(d["status"], 0) + 1
             self.agora = self.etapa_atual = ""
@@ -874,18 +957,59 @@ class PaginaAutomacao(QWidget):
         elif e.tipo == "retomado":
             self.pausado, self.pedido = False, ""
         elif e.tipo == "fim":
-            r = d["resumo"]
-            lote = r.lote
-            motivo = lote.motivo if lote else "FILA_CONCLUIDA"
-            self.fim = S.fim_da_fila(motivo, bool(lote and lote.interrompido))
-            self.fim_em = datetime.now()
-            self.saida = r.planilha
-            texto = f"Execução encerrada: {S.texto_legivel(motivo)}."
-            if lote and lote.detalhe:
-                texto += f" {S.mensagem_legivel(lote.detalhe)}"
-            if self.fim[0] == S.INTERROMPIDA:
-                texto += " Confira no portal antes de continuar."
-            texto += f" {self.resumo_fim(self.contagem)} em {r.duracao_s:.0f} s."
-            self._mensagem = (texto, self.fim[1])
+            self._ao_fim(d["resumo"])
         self._mudou()
         self.evento.emit(self, e)
+
+    def _ao_fim(self, r) -> None:
+        lote = r.lote
+        motivo = lote.motivo if lote else "FILA_CONCLUIDA"
+        self.fim, self.fim_em = S.fim_da_fila(motivo, bool(lote and lote.interrompido)), datetime.now()
+        self.saida = r.planilha
+        titulo = S.texto_legivel(motivo)
+        if self.fim[0] == S.INTERROMPIDA:
+            titulo = f"Fila interrompida: {titulo[:1].lower()}{titulo[1:]}"
+        texto = f"{self.resumo_fim()} em {r.duracao_s:.0f} s."
+        if lote and lote.detalhe:
+            texto = f"{S.mensagem_legivel(lote.detalhe)} {texto}"
+        self._mensagem = (titulo, texto, self.fim[1])
+
+    # ---------------------------------------------------------------- Resolvido, Desfazer e Liberar a fila
+    def resolver(self, *_) -> None:
+        """Tira das Pendências o que a pessoa resolveu por fora. Não muda a planilha nem as tentativas."""
+        linhas = [ln for ln in self.escolhidas() if not self.bloqueia(ln)]
+        if self.rodando or not linhas:
+            return
+        r = self.perguntar(self, f"Marcar {S.plural(len(linhas), 'linha', 'linhas')} como Resolvido?",
+                           "Sai das Pendências só neste computador. A planilha e o histórico não mudam, e dá para "
+                           "desfazer no filtro Resolvidas.", ((CANCELAR, "Cancelar"), ("sim", "Resolvido")),
+                           padrao="sim", primario="sim", observacao="Observação (opcional)")
+        if r.botao == "sim":
+            historico.resolver(self.cfg, self.ficha.chave, [ln.auto for ln in linhas], r.observacao)
+            self._depois_de_marcar(linhas)
+
+    def desfazer(self, *_) -> None:
+        linhas = self.escolhidas()
+        if linhas and not self.rodando:
+            historico.desfazer(self.cfg, self.ficha.chave, [ln.auto for ln in linhas])
+            self._depois_de_marcar(linhas)
+
+    def _depois_de_marcar(self, linhas: list[LinhaTela]) -> None:
+        for ln in linhas:
+            ln.escolhida = False
+        self.atualizar_pendencias()
+
+    def liberar_fila(self) -> None:
+        """Registra a conferência, no portal, do Auto que bloqueia a fila. A tentativa fica no histórico."""
+        if self.rodando or not self.pendencias:
+            return
+        automacao, auto, estado, resultado = self.pendencias[0]
+        r = self.perguntar(self, f"Liberar a fila depois de conferir {auto}?",
+                           f"{automacao.capitalize()} · {S.texto_legivel(estado)}\n"
+                           f"{S.mensagem_legivel(resultado or '')}\n\n"
+                           "Confira no portal se o trabalho foi feito e escreva o que viu.",
+                           ((CANCELAR, "Cancelar"), ("sim", "Conferi, liberar")), primario="sim",
+                           observacao="O que foi conferido no portal", obrigatoria=True)
+        if r.botao == "sim" and r.observacao:
+            historico.liberar(self.cfg, f"{automacao}|{auto}", r.observacao)
+            self.atualizar_pendencias()

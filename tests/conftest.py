@@ -20,11 +20,14 @@ class DestinoFalso:
 
     def __init__(self, confirma: bool = True, confere: bool = True):
         self.gravados, self.confirma, self.confere = [], confirma, confere
+        self.detalhes, self.complementos = [], []
 
     def conferir(self, item):
         return self.confere
 
-    def registrar(self, item, resultado, situacao, etapas):
+    def registrar(self, item, resultado, situacao, etapas, detalhe="", complemento=""):
+        self.detalhes.append(detalhe)
+        self.complementos.append(complemento)
         self.gravados.append((item.auto, situacao, resultado))
         return ConfirmacaoResultado(item.linha, self.confirma)
 

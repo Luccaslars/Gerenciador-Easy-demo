@@ -155,7 +155,7 @@ def test_registrar_grava_status_detalhe_e_resumo(tmp_path):
     assert pr.conferir(item) and not pr.conferir(ItemFila(2, "AUTO-9"))
     assert pr.registrar(item, "Mais de um Resultado", "MAIS_DE_UM_RESULTADO", ("PESQUISA", "GRAVAR")).confirmado
     assert [pr.ws.cell(2, c).value for c in (pr.col_status, pr.col_resultado, pr.col_detalhe)] == \
-        ["Verificar", "Mais de um Resultado", "PESQUISA > GRAVAR"]
+        ["Verificar", "Mais de um Resultado", "Etapas: PESQUISA > GRAVAR"]
     pr.gravar_resumo("Demo", "FILA_CONCLUIDA")
     assert pr.contagem() == {"Verificar": 1}
     assert load_workbook(pr.saida)["Resumo Gerenciador"]["A5"].value == "Verificar"
@@ -281,3 +281,77 @@ def test_exemplo_de_cada_ficha_le_sem_erro_e_traz_parametros_validos(ficha, tmp_
     assert leitura.linhas and any(ln.apta for ln in leitura.linhas)
     assert ficha.validar_parametros(params) == []
     assert {c for c, _ in ficha.colunas_tabela} <= {c.chave for c in ficha.perfil.colunas}
+
+
+# ---------------------------------------------------------------- repetição, cópias e linhas resolvidas
+CAB = ["Auto", "Placa", "Código", "Email"]
+
+
+def linha(auto):
+    return [auto, "RUA1A11", "C1", "a@b.example"]
+
+
+def test_auto_repetido_com_pontuacao_diferente_e_barrado(tmp_path):
+    p = planilha(tmp_path, CAB, linha("AUTO-0001"), linha("AUTO 0001"))
+    with pytest.raises(PlanilhaInvalida, match="repetido"):
+        ler_planilha(p, FATURAMENTO.perfil)
+
+
+def test_repetir_roda_so_as_linhas_pedidas_e_preserva_as_outras(tmp_path):
+    f = FATURAMENTO
+    p = planilha(tmp_path, CAB, linha("AUTO-0001"), linha("AUTO-0002"), linha("AUTO-0003"))
+    um = PlanilhaResultado(p, tmp_path / "out", f.perfil, f.status(), selecionadas={2, 3})
+    um.registrar(ItemFila(2, "AUTO-0001"), "Boleto Titulo", "ERRO", ("PESQUISA",), "Explicação")
+    um.registrar(ItemFila(3, "AUTO-0002"), "Verificar Cadastro", "NAO_ENCONTRADO", ("PESQUISA",))
+    dois = PlanilhaResultado(um.saida, tmp_path / "out", f.perfil, f.status(), selecionadas={2}, repetir={2})
+    assert [ln.auto for ln in dois.aptas()] == ["AUTO-0001"] and dois.saida != um.saida
+    assert dois.saida.name.count("resultado_") == 1   # a cópia da cópia mantém o nome da planilha original
+    status = [dois.ws.cell(r, dois.col_status).value for r in (2, 3, 4)]
+    assert status == ["Erro", "Verificar", "Não selecionado"]   # a repetida só muda quando rodar
+    lidas = ler_planilha(um.saida, f.perfil).linhas
+    assert (lidas[0].anterior, lidas[0].resultado_anterior, lidas[0].detalhe_anterior) == \
+        ("Erro", "Boleto Titulo", "Explicação")
+    assert not lidas[0].apta and lidas[2].apta   # "Não selecionado" pode rodar depois
+
+
+def test_ja_lancada_com_complemento_conta_como_ja_lancada(tmp_path):
+    f = FATURAMENTO
+    p = planilha(tmp_path, CAB, linha("AUTO-0001"))
+    pr = PlanilhaResultado(p, tmp_path / "out", f.perfil, f.status())
+    pr.registrar(ItemFila(2, "AUTO-0001"), "7001", "JA_FEITO", (), complemento="Fornecedor 01/12/2026 R$10,00")
+    assert pr.ws.cell(2, pr.col_status).value == "Já faturado Fornecedor 01/12/2026 R$10,00"
+    assert pr.contagem() == {"Já faturado": 1}
+
+
+def test_placa_antiga_e_mercosul_do_mesmo_veiculo():
+    from gerenciador.nucleo.texto import mesma_placa
+    assert mesma_placa("RUA1A11", "RUA1011") and mesma_placa("rua-1011", "RUA1011")
+    assert not mesma_placa("RUA1A11", "RUA1111") and not mesma_placa("", "")
+
+
+def test_resolvida_some_quando_a_linha_roda_de_novo(tmp_path):
+    from gerenciador.interface import historico
+    from gerenciador.nucleo.config import Config
+    from gerenciador.nucleo.diario import Diario
+    cfg = Config(pasta_saida=tmp_path)
+    historico.resolver(cfg, "DESPESA", ["TESTE_AUTO_001"], "feito à mão")
+    assert historico.resolvidas(cfg, "DESPESA")["TESTE_AUTO_001"][2] == "feito à mão"
+    assert historico.resolvidas(cfg, "CADASTRO") == {}
+    d = Diario(cfg.banco, automacao="DESPESA")
+    d.iniciar("TESTE_AUTO_001")
+    d.fechar()
+    assert historico.resolvidas(cfg, "DESPESA") == {}
+
+
+def test_fila_nao_comeca_se_a_linha_marcada_mudou_no_arquivo(tmp_path):
+    from gerenciador.controlador import FilaBloqueada, executar
+    from gerenciador.nucleo.config import Config
+    p = planilha(tmp_path, CAB, linha("AUTO-0001"), linha("AUTO-0002"))
+    lidas = {ln.linha: ln.assinatura() for ln in ler_planilha(p, FATURAMENTO.perfil).linhas}
+    wb = load_workbook(p)
+    wb.active["C2"] = "C999"
+    wb.save(p)
+    with pytest.raises(FilaBloqueada, match="mudou"):
+        executar(FATURAMENTO, p, Config(pasta_saida=tmp_path / "s"), selecionadas={2}, esperadas={2: lidas[2]},
+                 console=False)
+    assert not list((tmp_path / "s").rglob("resultado_*.xlsx"))

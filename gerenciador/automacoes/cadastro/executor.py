@@ -27,7 +27,7 @@ class ExecutorCadastro(NavegadorPortal):
     def pesquisa_ait(self, auto: str) -> dict:
         g = self.pesquisar_grade(auto)
         if g.situacao in ("OK", "MULTIPLO"):
-            return {"situacao": "JA_CADASTRADA"}
+            return {"situacao": "JA_CADASTRADA", "placa": g.unica["PLACA"] if g.situacao == "OK" else ""}
         if g.situacao == "SEM_REGISTRO":
             return {"situacao": "PROCESSAR"}
         return {"situacao": g.situacao, "erro": g.erro}
@@ -87,6 +87,15 @@ class ExecutorCadastro(NavegadorPortal):
                 return valor
             t.wait_for_timeout(100)   # deixa os eventos (inclusive o alerta) serem entregues
 
+    def _consultado(self, t, origem: str, alvo: str, parar) -> str:
+        """Valor que o sistema preenche a partir de `origem`. A consulta só lê: se falhou no caminho, é refeita."""
+        for tentativa in range(3):
+            valor = self._aguardar_valor(t, alvo, parar)
+            if valor or parar() or tentativa == 2:
+                return valor
+            t.dispatch_event(origem, "change")
+        return ""
+
     def preencher(self, auto: str, enquadramento: str, orgao: str, nic: bool = False, data: str = "", hora: str = "",
                   placa: str = "", valor: str = "") -> dict:
         t = self.aba_aberta
@@ -108,15 +117,18 @@ class ExecutorCadastro(NavegadorPortal):
                 self._campo(t, "#enquadramento", enquadramento)
                 self._campo(t, "#placa", placa)
                 # Empresa é preenchida pelo sistema: conferida, nunca digitada. O alerta de placa encerra a espera.
-                empresa = self._aguardar_valor(t, "#empresa", lambda: AVISO_PLACA in d.vistos)
+                empresa = self._consultado(t, "#placa", "#empresa", lambda: AVISO_PLACA in d.vistos)
                 if AVISO_PLACA in d.desconhecidos:
                     return {"situacao": "ERRO", "resultado_planilha": "Verificar Placa"}
                 if not empresa:
                     return {"situacao": "ERRO", "resultado_planilha": "Dados da placa incompletos"}
-            if not self._aguardar_valor(t, "#descricao"):
-                return {"situacao": "ERRO", "resultado_planilha": "Enquadramento não reconhecido pelo sistema"}
-            if d.desconhecidos:
-                return {"situacao": "ERRO", "resultado_planilha": f"Popup desconhecido | {d.desconhecidos[0][:80]}"}
+            descricao = self._consultado(t, "#enquadramento", "#descricao", lambda: bool(d.desconhecidos))
+            if d.desconhecidos:   # nada foi enviado, mas ninguém confirma o que não conhece
+                return {"situacao": "VERIFICAR", "resultado_planilha": "Popup desconhecido",
+                        "detalhe": f"Mensagem do sistema: {d.desconhecidos[0][:120]}"}
+            if not descricao or t.input_value("#valor").strip() in ("", "0,00"):
+                return {"situacao": "VERIFICAR",
+                        "resultado_planilha": "Enquadramento sem Descrição ou Valor no sistema"}
         return {"situacao": "PROCESSAR"}
 
     def anexar(self, caminho: str) -> dict:
@@ -137,8 +149,10 @@ class ExecutorCadastro(NavegadorPortal):
             t.click("#incluir")
             enviado, desconhecidos = CONFIRMA in d.vistos, list(d.desconhecidos)
         if not enviado:
-            texto = desconhecidos[0][:80] if desconhecidos else "sem confirmação"
-            return {"situacao": "ERRO", "resultado_planilha": f"Popup desconhecido | {texto}"}   # nada enviado
+            if desconhecidos:   # nada enviado
+                return {"situacao": "VERIFICAR", "resultado_planilha": "Popup desconhecido",
+                        "detalhe": f"Mensagem do sistema: {desconhecidos[0][:120]}"}
+            return {"situacao": "ERRO", "resultado_planilha": "O sistema não pediu confirmação; nada foi enviado"}
         try:   # volta à grade (sucesso) ou o formulário com a recusa do sistema
             t.locator("#tbresult, #sem-registro, .mensagem-erro").first.wait_for(timeout=self.cfg.timeout_envio_ms)
         except PWTimeout:

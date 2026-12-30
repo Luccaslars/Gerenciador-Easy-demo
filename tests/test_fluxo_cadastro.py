@@ -75,7 +75,10 @@ def test_pdfs_duplicados_e_enquadramento_curto_param_antes_do_portal(tmp_path):
 
 
 @pytest.mark.parametrize("pesquisa,esperado", [
-    ({"situacao": "JA_CADASTRADA"}, ("JA_FEITO", "Já Cadastrada")),
+    ({"situacao": "JA_CADASTRADA", "placa": "RUA1A11"}, ("JA_FEITO", "Já Cadastrada")),
+    ({"situacao": "JA_CADASTRADA", "placa": "RUA1011"}, ("JA_FEITO", "Já Cadastrada")),   # a mesma placa, antiga
+    ({"situacao": "JA_CADASTRADA", "placa": "RUA4D44"}, ("VERIFICAR", "AIT cadastrado com outra placa")),
+    ({"situacao": "JA_CADASTRADA", "placa": ""}, ("VERIFICAR", "AIT cadastrado, placa não conferida")),
     ({"situacao": "MULTA_CANCELADA"}, ("MULTA_CANCELADA", "Multa Cancelada")),
     ({"situacao": "CONEXAO_PERDIDA"}, ("CONEXAO_PERDIDA", "Conexão Perdida | etapa PESQUISA_AIT")),
     ({"situacao": "ERRO", "erro": "COLUNAS_AUSENTES"}, ("ERRO", "Erro na Pesquisa")),
@@ -114,7 +117,7 @@ def test_nic_completa(tmp_path):
     ({"situacao": "VERIFICAR", "resultado_planilha": "Originária com NIC"}, ("VERIFICAR", "Originária com NIC")),
     ({"situacao": "MULTA_CANCELADA"}, ("MULTA_CANCELADA", "Originária Cancelada")),
     ({**OK, "id_origem": "27", "placa_origem": "OUT0A00"},
-     ("VERIFICAR", "Placa da Originária diferente | sistema OUT0A00")),
+     ("VERIFICAR", "Conferir Originária")),
 ])
 def test_nic_sem_originaria_valida_nao_abre_a_tela(tmp_path, originaria, esperado):
     ex = Executor(PESQUISA_ORIGINARIA=originaria)
@@ -122,10 +125,19 @@ def test_nic_sem_originaria_valida_nao_abre_a_tela(tmp_path, originaria, esperad
     assert dest.gravados[0][1:] == esperado and "ABRIR_NIC" not in ex.chamadas and not lote.interrompido
 
 
-def test_popup_desconhecido_no_incluir_nada_enviado_e_erro_repetivel(tmp_path):
-    ex = Executor(INCLUIR={"situacao": "ERRO", "resultado_planilha": "Popup desconhecido | ?"})
-    lote, dest = rodar(ex, tmp_path, ItemFila(3, "AUTO-0201", COMUM))
-    assert dest.gravados[0][1:] == ("ERRO", "Popup desconhecido | ?") and not lote.interrompido
+def test_popup_desconhecido_no_incluir_vira_verificar_com_o_texto_no_detalhe(tmp_path):
+    ex = Executor(INCLUIR={"situacao": "VERIFICAR", "resultado_planilha": "Popup desconhecido", "detalhe": "Aviso: ?"})
+    lote, dest = rodar(ex, tmp_path, ItemFila(3, "AUTO-0201", COMUM), ItemFila(4, "AUTO-0202", COMUM))
+    assert dest.gravados[0][1:] == ("VERIFICAR", "Popup desconhecido") and dest.detalhes[0] == "Aviso: ?"
+    assert len(dest.gravados) == 2 and not lote.interrompido
+
+
+def test_pdf_que_cita_dois_aits_da_planilha_nao_serve_para_nenhum(tmp_path):
+    pdf(tmp_path, "AUTO-0201 e AUTO-0202.pdf")
+    ex = Executor()
+    _, dest = rodar(ex, tmp_path, ItemFila(3, "AUTO-0201", COMUM), ItemFila(4, "AUTO-0202", COMUM))
+    assert [g[1:] for g in dest.gravados] == [("VERIFICAR", "Notificação com mais de um AIT no nome")] * 2
+    assert "INCLUIR" not in ex.chamadas
 
 
 def test_recusa_depois_do_incluir_vira_verificar_e_a_fila_segue(tmp_path):

@@ -22,7 +22,7 @@ class Executor(ExecutorFalso):
     def padrao(self, etapa, p):
         padrao = {
             **PRONTO,
-            "PESQUISA": self.pesquisa,
+            "PESQUISA": self.pesquisa, "DOCUMENTOS": OK,
             "CONTRATO": {**OK, "resultado": "SEM_ALTERACAO" if p.get("acao_lct") == "OK" else
                          "LCT_LANCADO" if p.get("acao_lct") == "LANCAR" else "LCT_CANCELADO"},
             "FATURAMENTO": {**OK, "fatura": "FT-1"}, "GERAR_BOLETO": OK, "FINALIZAR_BOLETO": OK,
@@ -45,8 +45,8 @@ def test_padrao_completo():
     ex = Executor()
     lote, dest = rodar(ex)
     assert dest.gravados == [("AUTO-1", "PROCESSAR", "Boleto Gerado e Enviado")]
-    assert ex.chamadas == ["PREPARACAO", "PESQUISA", "CLASSIFICACAO", "CONTRATO", "FATURAMENTO", "GERAR_BOLETO",
-                           "SALVAR_PDF", "FINALIZAR_BOLETO", "ANEXO", "EMAIL"]
+    assert ex.chamadas == ["PREPARACAO", "PESQUISA", "CLASSIFICACAO", "DOCUMENTOS", "CONTRATO", "FATURAMENTO",
+                           "GERAR_BOLETO", "SALVAR_PDF", "FINALIZAR_BOLETO", "ANEXO", "EMAIL"]
     assert not lote.interrompido
 
 
@@ -64,6 +64,22 @@ def test_padrao_sem_cliente_ou_sem_item_vira_faturamento_manual_sem_plano_b(erro
     assert ex.chamadas.count("CONTRATO") == 2 and ex.chamadas.count("FATURAMENTO") == 2
     assert "GERAR_BOLETO" not in ex.chamadas[:ex.chamadas.index("RECUPERAR_AMBIENTE")]
     assert not lote.interrompido and len(dest.gravados) == 2
+
+
+@pytest.mark.parametrize("texto", ["Falta Documento da Infração", "Boleto anterior anexado"])
+def test_documentos_reprovados_param_antes_do_contrato(texto):
+    ex = Executor(DOCUMENTOS={"situacao": "VERIFICAR", "resultado_planilha": texto, "detalhe": "Nada foi faturado"})
+    lote, dest = rodar(ex, itens=(ITEM, ITEM2))
+    assert [g[1:] for g in dest.gravados] == [("VERIFICAR", texto)] * 2 and not lote.interrompido
+    assert dest.detalhes == ["Nada foi faturado"] * 2
+    assert not {"CONTRATO", "FATURAMENTO"} & set(ex.chamadas)
+
+
+def test_cliente_do_avulso_diferente_nao_fatura():
+    ex = Executor(FATURAMENTO={"situacao": "VERIFICAR", "resultado_planilha": "Cliente do Avulso Não Confirmado"})
+    lote, dest = rodar(ex)
+    assert dest.gravados[0][1:] == ("VERIFICAR", "Cliente do Avulso Não Confirmado")
+    assert "GERAR_BOLETO" not in ex.chamadas and not lote.interrompido
 
 
 def test_avulso_sem_registro_continua_erro_comum():

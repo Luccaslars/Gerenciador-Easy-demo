@@ -46,7 +46,7 @@ class Executor(Protocol):
 class Destino(Protocol):
     def conferir(self, item: ItemFila) -> bool: ...
     def registrar(self, item: ItemFila, resultado: str, situacao: str,
-                  etapas: tuple[str, ...]) -> ConfirmacaoResultado: ...
+                  etapas: tuple[str, ...], detalhe: str = "", complemento: str = "") -> ConfirmacaoResultado: ...
 
 
 @dataclass(frozen=True)
@@ -62,6 +62,8 @@ class ResultadoLinha:
     etapa_erro: str = ""
     recuperacao_confirmada: bool | None = None
     info: dict[str, str] = field(default_factory=dict, compare=False)
+    detalhe: str = ""      # explicação curta: o balão da tela e o começo da coluna Detalhe
+    complemento: str = ""  # vai depois do Status na planilha ("Já lançada <fornecedor> <vencimento> <valor>")
 
 
 @dataclass(frozen=True)
@@ -73,9 +75,13 @@ class ResultadoLote:
 
 
 class FimLinha(Exception):  # noqa: N818 - não é um erro: é o fim normal de uma linha
-    def __init__(self, mensagem: str, *, situacao: str = "ERRO", parar: bool = False, motivo: str = ""):
+    """`conhecido=True` com `parar`: a fila para, mas se sabe o que houve (o Resultado não vira "Estado incerto")."""
+
+    def __init__(self, mensagem: str, *, situacao: str = "ERRO", parar: bool = False, motivo: str = "",
+                 detalhe: str = "", complemento: str = "", conhecido: bool = False):
         super().__init__(mensagem)
         self.mensagem, self.situacao, self.parar, self.motivo = mensagem, situacao, parar, motivo
+        self.detalhe, self.complemento, self.conhecido = detalhe, complemento, conhecido
 
 
 class ParadaSolicitada(Exception):  # noqa: N818
@@ -102,6 +108,8 @@ class FluxoBase:
         self.parametros = dict(parametros or {})
         self.apos_linha, self.antes_linha, self.ao_passo = apos_linha, antes_linha, ao_passo
         self._item: ItemFila | None = None
+        #: todos os Autos da planilha, e não só os da fila (o Cadastro confere os nomes dos PDFs contra eles)
+        self.autos_da_planilha: frozenset[str] = frozenset()
 
     # ------------------------------------------------------------------ o que cada automação escreve
     def sequencia(self, item: ItemFila, ctx: dict, etapas: list[str]) -> str:
@@ -149,6 +157,9 @@ class FluxoBase:
         return dados
 
     def exigir_processar(self, dados: dict, *, mensagem: str) -> None:
+        if dados["situacao"] == "VERIFICAR":   # a etapa sabe que nada foi feito, mas pede uma pessoa
+            raise FimLinha(dados.get("resultado_planilha") or mensagem, situacao="VERIFICAR",
+                           detalhe=str(dados.get("detalhe") or ""))
         if dados["situacao"] != "PROCESSAR":
             if dados["situacao"] != "ERRO":
                 self.falhar("Situação da etapa não reconhecida", parar=True, motivo="RETORNO_INVALIDO")
@@ -159,6 +170,7 @@ class FluxoBase:
         etapas: list[str] = []
         ctx: dict[str, Any] = {}
         situacao, resultado, parar, motivo = "ERRO", "", False, ""
+        detalhe = complemento = ""
         self._item = item
         try:
             if self.destino.conferir(item) is not True:
@@ -168,7 +180,8 @@ class FluxoBase:
             situacao = "PROCESSAR"
         except FimLinha as fim:
             situacao, resultado, parar, motivo = fim.situacao, fim.mensagem, fim.parar, fim.motivo
-            if parar:
+            detalhe, complemento = fim.detalhe, fim.complemento
+            if parar and not fim.conhecido:
                 # Estado incerto: a linha vira Verificar e a fila para até alguém conferir no sistema.
                 situacao = "VERIFICAR"
                 resultado = (f"Estado incerto | etapa {etapas[-1] if etapas else '?'}; "
@@ -180,17 +193,18 @@ class FluxoBase:
             situacao, resultado, parar, motivo = ("VERIFICAR", "Estado incerto | Falha de controle | "
                                                   "Conferir estado antes de repetir", True, "CONTROLE_INDETERMINADO")
 
+        detalhe = ". ".join(x.rstrip(".") for x in (detalhe, str(ctx.get("detalhe") or "")) if x)
         etapa_erro = etapas[-1] if situacao not in ("PROCESSAR", "JA_FEITO") and etapas else ""
         etapas.append("GRAVAR_RESULTADO")
         try:
-            confirmacao = self.destino.registrar(item, resultado, situacao, tuple(etapas))
+            confirmacao = self.destino.registrar(item, resultado, situacao, tuple(etapas), detalhe, complemento)
             registrado = confirmacao.linha == item.linha and confirmacao.confirmado is True
         except Exception:
             registrado = False
         info = self.info(ctx)
         if not registrado:
             return ResultadoLinha(item.linha, item.auto, situacao, resultado, etapa_erro=etapa_erro, info=info,
-                                  etapas=tuple(etapas), resultado_registrado=False,
+                                  etapas=tuple(etapas), resultado_registrado=False, detalhe=detalhe,
                                   interromper_lote=True, motivo_interrupcao="RESULTADO_NAO_REGISTRADO")
 
         recuperado = None
@@ -210,7 +224,7 @@ class FluxoBase:
         return ResultadoLinha(item.linha, item.auto, situacao, resultado, etapa_erro=etapa_erro, info=info,
                               etapas=tuple(etapas), resultado_registrado=True,
                               interromper_lote=parar, motivo_interrupcao=motivo if parar else "",
-                              recuperacao_confirmada=recuperado)
+                              recuperacao_confirmada=recuperado, detalhe=detalhe, complemento=complemento)
 
     # ------------------------------------------------------------------ lote
     def executar_lote(self, itens: tuple[ItemFila, ...], *, limite_itens: int | None = None) -> ResultadoLote:
@@ -218,6 +232,7 @@ class FluxoBase:
             raise ValueError("Fila com linhas ou Autos repetidos.")
         if not itens:
             return ResultadoLote((), False, "FILA_VAZIA")
+        self.autos_da_planilha = self.autos_da_planilha or frozenset(i.auto for i in itens)
         try:
             preparar = self.passo("PREPARACAO", {}, [])
             if preparar["situacao"] != "PRONTO" or preparar.get("avisos_verificados") is not True:

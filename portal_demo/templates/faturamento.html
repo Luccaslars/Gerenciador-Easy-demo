@@ -18,6 +18,7 @@
   <label for="banco">Banco</label>
   <select id="banco" name="banco"><option value=""></option>{% for x in bancos %}<option>{{ x }}</option>{% endfor %}</select>
   <div id="campos-avulso" style="display:none">
+    <p>Cliente <strong id="cliente-avulso">{{ m.cliente }}</strong></p>
     <label for="item">Item</label>
     <select id="item" name="item"><option value=""></option>{% for x in itens %}<option>{{ x }}</option>{% endfor %}</select>
   </div>

@@ -18,9 +18,9 @@ from .util import abrir_pasta
 README = Path(__file__).resolve().parents[2] / "README.md"
 ATALHOS = (("Pausar ou continuar a fila", ("Ctrl", "Alt", "P")),
            ("Abrir planilha (na tela da automação)", ("Ctrl", "O")),
-           ("Buscar na tabela (na tela da automação)", ("Ctrl", "F")), ("Abrir esta página", ("F1",)))
+           ("Buscar na lista (na tela da automação)", ("Ctrl", "F")), ("Abrir esta página", ("F1",)))
 SEGURANCA = (("Planilha original", "Nunca é alterada"), ("Pausar e Parar", "Só entre um registro e outro"),
-             ("Pendência", "Bloqueia a próxima fila até conferir"),
+             ("Resultado incerto", "Bloqueia a próxima fila até conferir"),
              ("Navegador", "Chromium próprio, só no portal fictício local"))
 
 
@@ -39,10 +39,9 @@ class PaginaConfiguracoes(QWidget):
         self.setObjectName("pagina")
         self.cfg = cfg
         raiz = QVBoxLayout(self)
-        raiz.setContentsMargins(30, 24, 30, 20)
+        raiz.setContentsMargins(32, 22, 32, 20)
         raiz.setSpacing(16)
         raiz.addWidget(rotulo("Configurações e ajuda", "titulo"))
-        raiz.addWidget(rotulo("Versão, pastas, atalhos e segurança.", "suave"))
 
         app = cartao()
         la = QHBoxLayout(app)
@@ -62,7 +61,7 @@ class PaginaConfiguracoes(QWidget):
         direita.addWidget(self.selo_versao, 0, Qt.AlignmentFlag.AlignRight)
         if README.is_file():
             b = QPushButton("Abrir o README")
-            b.setIcon(icones.icone("documento", paleta.AZUL_ESCURO, 16))
+            b.setIcon(icones.icone("documento", paleta.TEXTO, 16))
             b.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(README))))
             direita.addWidget(b, 0, Qt.AlignmentFlag.AlignRight)
         direita.addStretch(1)
@@ -74,7 +73,7 @@ class PaginaConfiguracoes(QWidget):
         # pastas
         c_pastas, lp = self._cartao("Pastas")
         abrir = QPushButton("Abrir")
-        abrir.setIcon(icones.icone("pasta", paleta.AZUL_ESCURO, 16))
+        abrir.setIcon(icones.icone("pasta", paleta.TEXTO, 16))
         abrir.clicked.connect(lambda: abrir_pasta(self.cfg.pasta_resultados))
         lp.addWidget(item_lista(dois_textos("Resultados das execuções", "Uma cópia da planilha por execução"),
                                 abrir, primeiro=True))

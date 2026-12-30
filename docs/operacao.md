@@ -5,13 +5,14 @@ procedimento da versão em produção; os comandos abaixo são os da demo.
 
 ## Rodar uma fila
 
-1. Abra o app (`python -m gerenciador`) e escolha a automação na lateral.
+1. Abra o app (`python -m gerenciador`) e escolha a automação no menu do alto.
 2. Escolha a planilha (**Escolher**, `Ctrl+O` ou arraste o arquivo). A original nunca é alterada:
-   o resultado vai para uma cópia em `saida/resultados/`.
+   o resultado vai para uma cópia em `saida/resultados/`. Se a planilha já foi usada, o app oferece
+   continuar pela cópia que tem os resultados.
 3. Confira as linhas **Manuais** (dados insuficientes): elas ficam fora da fila e o motivo aparece em
    **Resultado**.
 4. Preencha os parâmetros com `*` (fornecedor da Despesa, pasta das notificações do Cadastro).
-5. Clique em **Iniciar**. O widget flutuante acompanha a fila com o app minimizado.
+5. Clique em **Iniciar**, leia a confirmação (planilha, primeiros Autos, soma) e confirme. O widget flutuante acompanha a fila com o app minimizado.
 
 **Pausar** e **Parar** agem entre dois registros: o registro em andamento termina antes. As linhas
 não executadas continuam **Pendente** e podem rodar numa próxima fila.
@@ -23,11 +24,22 @@ não executadas continuam **Pendente** e podem rodar numa próxima fila.
 | **Concluída** | O sistema confirmou o lançamento, o cadastro ou a fatura | Nada |
 | **Já lançada / Já cadastrada / Já faturado** | A pesquisa achou o trabalho já feito; nada foi alterado | Nada |
 | **Erro** | Falhou **antes** de alterar o sistema (pesquisa, validação, recusa antes de salvar) | Corrigir o dado na planilha e rodar a linha de novo |
-| **A conferir** | Pode ter tido efeito, ou o caso pede uma pessoa (Faturamento Manual, Notificação Duplicada, Multa Cancelada, Conexão Perdida) | Conferir no sistema **antes** de rodar de novo. Nunca repetir às cegas |
+| **Verificar** | Pode ter tido efeito, ou o caso pede uma pessoa (Faturamento Manual, Notificação Duplicada, Multa Cancelada, Conexão Perdida) | Seguir a coluna **O que fazer**. Nunca repetir às cegas |
+| **Confirmar Lançamento** | A despesa foi enviada e o número não apareceu | Conferir no sistema e marcar como **Resolvido** |
 | **Manual** | A linha não tinha dados suficientes para entrar na fila | Fazer à mão ou completar a planilha |
 
-A Visão Geral junta tudo o que precisa de atenção na lista **Precisa de atenção**, com **Ver** para
-abrir a linha na tela da automação.
+A Visão Geral junta tudo na lista **Pendências**, com **Ver** para abrir a linha na tela da automação.
+
+## Resolver as pendências
+
+Na tela da automação, o filtro **Pendências** mostra as linhas em Erro, Verificar e Confirmar Lançamento, com
+**O que fazer** em cada uma. O **Tipo** separa por motivo, para tratar juntas as que têm a mesma causa.
+
+- **Repetir:** depois de corrigir a causa no sistema, marque as linhas e repita. Só rodam as que podem ser
+  repetidas; as outras marcadas ficam de fora e a confirmação avisa. O resultado vai para uma cópia nova, que
+  guarda o das linhas não repetidas. Dado errado **na planilha** se corrige na planilha, que é aberta de novo.
+- **Resolvido:** para o que foi conferido ou feito à mão. A linha sai das Pendências e vai para **Resolvidas**;
+  o Status na planilha não muda. **Desfazer** devolve a linha.
 
 ## Quando a fila para sozinha
 
@@ -41,7 +53,7 @@ mostra qual Auto está pendente.
 
 1. Abra o sistema e confira o Auto indicado: a multa foi lançada? A fatura existe? O e-mail saiu?
 2. Se for preciso, conclua ou desfaça à mão no sistema.
-3. Registre a conferência, com uma observação do que foi visto:
+3. Clique em **Liberar a fila**, na faixa da tela, e escreva o que foi visto. No terminal, o mesmo é:
 
    ```bash
    python -m gerenciador conferir AUTO-0013 "conferido no sistema: fatura existe, e-mail não saiu"

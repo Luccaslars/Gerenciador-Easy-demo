@@ -21,6 +21,8 @@ Estados:
 """
 from __future__ import annotations
 
+import getpass
+import hashlib
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -28,7 +30,7 @@ from pathlib import Path
 from .fluxo import ResultadoLinha
 
 BLOQUEIA_FILA = ("EM_ANDAMENTO", "RESULTADO_PENDENTE", "RECUPERACAO_PENDENTE")
-TERMINADAS_COM_SUCESSO = ("PROCESSAR", "JA_FEITO", "VERIFICAR")
+TERMINADAS_COM_SUCESSO = ("PROCESSAR", "JA_FEITO", "VERIFICAR", "CONFIRMAR_LANCAMENTO")
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS registros (
@@ -39,7 +41,18 @@ CREATE TABLE IF NOT EXISTS eventos (
     id INTEGER PRIMARY KEY AUTOINCREMENT, execucao TEXT NOT NULL, chave TEXT NOT NULL, estado TEXT NOT NULL,
     situacao TEXT, resultado TEXT, etapas TEXT, registrado_em TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS filas (
+    execucao TEXT NOT NULL, automacao TEXT NOT NULL, planilha TEXT NOT NULL, sha256 TEXT NOT NULL,
+    saida TEXT NOT NULL, iniciada_em TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS resolvidas (
+    chave TEXT PRIMARY KEY, resolvida_em TEXT NOT NULL, usuario TEXT NOT NULL, observacao TEXT NOT NULL
+);
 """
+
+
+def sha256(arquivo: Path) -> str:
+    return hashlib.sha256(Path(arquivo).read_bytes()).hexdigest()
 
 
 def _agora() -> str:
@@ -91,7 +104,27 @@ class Diario:
     def iniciar(self, auto: str) -> None:
         if not self.pode_repetir(auto):
             raise RuntimeError(f"{auto} tem uma tentativa sem confirmação: conferir antes de repetir.")
+        with self.conn:   # rodou de novo: se continuar com problema, volta às Pendências
+            self.conn.execute("DELETE FROM resolvidas WHERE chave = ?", (self._chave(auto),))
         self._gravar(auto, "EM_ANDAMENTO")
+
+    # ------------------------------------------------------------------ filas e linhas resolvidas
+    def registrar_fila(self, planilha: Path, saida: Path) -> None:
+        """Guarda de qual arquivo saiu cada cópia: é o que permite avisar "esta planilha já foi usada"."""
+        with self.conn:
+            self.conn.execute("INSERT INTO filas VALUES (?, ?, ?, ?, ?, ?)",
+                              (self.execucao, self.automacao, str(planilha), sha256(planilha),
+                               str(Path(saida).resolve()), _agora()))
+
+    def resolver(self, auto: str, observacao: str = "") -> None:
+        """A pessoa resolveu a linha por fora: sai das Pendências. Não muda a planilha nem o estado do registro."""
+        with self.conn:
+            self.conn.execute("INSERT OR REPLACE INTO resolvidas VALUES (?, ?, ?, ?)",
+                              (self._chave(auto), _agora(), getpass.getuser(), observacao.strip()))
+
+    def desfazer_resolvida(self, auto: str) -> None:
+        with self.conn:
+            self.conn.execute("DELETE FROM resolvidas WHERE chave = ?", (self._chave(auto),))
 
     def concluir(self, r: ResultadoLinha) -> str:
         if not r.resultado_registrado:

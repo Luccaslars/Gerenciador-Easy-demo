@@ -1,7 +1,7 @@
 """Widget flutuante: sempre por cima, compacto ou expandido; pausa e para sem abrir a janela.
 
 Topo: ícone do aplicativo, nome da automação, andamento, selo "Demo" e os botões. Rodapé em duas partes: à esquerda
-o estado com a cor da situação ("● Executando", "● Pausado", "● Fila concluída"...), à direita "Auto · etapa"
+o estado com a cor da situação ("● Executando", "● Pausada", "● Finalizada"...), à direita "Auto · etapa"
 (encurtado com reticências sem cortar o estado). No fim da fila ficam só o ✕ e "N concluídas · M erros".
 Pausar e Parar só pedem: o controlador atende entre um registro e outro.
 """
@@ -16,7 +16,7 @@ from .componentes import RotuloEncurtado, Selo
 
 EXECUTANDO = "Executando"
 PAUSANDO = "Pausando após o registro atual…"
-PAUSADO = "Pausado"
+PAUSADA = "Pausada"
 PARANDO = "Parando após o registro atual…"
 
 
@@ -30,7 +30,7 @@ class BotaoIcone(QPushButton):
         self.setFlat(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet("QPushButton{background:transparent;border:none;}"
-                           f"QPushButton:hover{{background:{paleta.SEPARADOR};border-radius:8px;}}")
+                           f"QPushButton:hover{{background:{paleta.ELEVADO};border-radius:8px;}}")
 
     def paintEvent(self, ev) -> None:  # noqa: N802
         super().paintEvent(ev)
@@ -92,7 +92,7 @@ class Flutuante(QWidget):
         self.icone.setPixmap(icones.pixmap("app", "", 24))
         self.titulo = QLabel("Automação")
         self.titulo.setStyleSheet("font-size:16px;font-weight:800;")
-        self.andamento = QLabel("0/0 · 0%")
+        self.andamento = QLabel("0 de 0")
         self.andamento.setStyleSheet(f"color:{paleta.TEXTO_SUAVE};font-size:15px;font-weight:600;")
         self.selo = Selo("Demo", "atencao", ponto=False)
         self.i_pausa = BotaoIcone("pausa")
@@ -130,8 +130,7 @@ class Flutuante(QWidget):
         self._numeros: dict[str, QLabel] = {}
         self._rotulos: dict[str, QLabel] = {}
         for chave, rotulo, tom in (("concluidas", "Concluídas", "sucesso"), ("erros", "Erros", "erro"),
-                                   ("conferir", "A conferir", "atencao"), ("ja", "Já feito", "destaque"),
-                                   ("restantes", "Restantes", "informacao")):
+                                   ("conferir", "Verificar", "atencao"), ("ja", "Já feitas", "destaque")):
             mini = QFrame()
             mini.setObjectName("mini")
             ml = QVBoxLayout(mini)
@@ -148,7 +147,7 @@ class Flutuante(QWidget):
         info = QGridLayout()
         info.setHorizontalSpacing(14)
         info.setVerticalSpacing(4)
-        self.rotulo_item = QLabel("Auto atual")
+        self.rotulo_item = QLabel("Agora")
         self.item = QLabel("-")
         self.rotulo_etapa = QLabel("Etapa")
         self.etapa_atual = QLabel("-")
@@ -213,9 +212,8 @@ class Flutuante(QWidget):
         self.detalhe.definir(" · ".join(partes))
 
     # ---------------------------------------------------------------- andamento
-    def configurar(self, nome: str, rotulo_item: str, rotulo_ja: str) -> None:
+    def configurar(self, nome: str, rotulo_ja: str) -> None:
         self.titulo.setText(nome)
-        self.rotulo_item.setText(rotulo_item)
         self._rotulos["ja"].setText(rotulo_ja)
 
     def preparar_nova(self) -> None:
@@ -235,12 +233,12 @@ class Flutuante(QWidget):
         self.item.setText("-")
         self.etapa_atual.setText("-")
         self.detalhe.definir("Preparando…")
-        self.andamento.setText(f"0/{total} · 0%")
+        self.andamento.setText(f"0 de {total}")
         if not self.isVisible():
             self.mover_para_canto()
         self.show()
 
-    def linha(self, indice: int, total: int, auto: str) -> None:
+    def linha(self, auto: str) -> None:
         self.item.setText(auto)
         self.etapa_atual.setText("-")
         self._detalhe_atual()
@@ -250,15 +248,14 @@ class Flutuante(QWidget):
         self.etapa_atual.setText(etapa)
         self._detalhe_atual()
 
-    def progresso(self, feitas: int, texto: str = "", total: int | None = None) -> None:
+    def progresso(self, feitas: int, total: int) -> None:
         self.barra.setValue(feitas)
-        total = total if total is not None else self.barra.maximum()
-        self.andamento.setText(f"{feitas}/{total} · {round(100 * feitas / max(total, 1))}%")
+        self.andamento.setText(f"{feitas} de {total}")
 
-    def contagens(self, concluidas: int, erros: int, conferir: int, ja: int, restantes: int) -> None:
-        for chave, valor in (("concluidas", concluidas), ("erros", erros), ("conferir", conferir), ("ja", ja),
-                             ("restantes", restantes)):
-            self._numeros[chave].setText(str(valor))
+    def contagens(self, contagem: dict[str, int]) -> None:
+        """Os números da fila por grupo, como `PaginaAutomacao.contagem_da_fila` devolve."""
+        for chave, numero in self._numeros.items():
+            numero.setText(str(contagem[chave]))
 
     def definir_pausado(self, pausado: bool) -> None:
         self._pausado = pausado

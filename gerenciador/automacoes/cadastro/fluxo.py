@@ -1,6 +1,7 @@
 """Sequência do Cadastro de Multas (inclusive a NIC).
 
-    antes do portal:  enquadramento de 4 dígitos → Erro; dois PDFs do mesmo AIT → Verificar
+    antes do portal:  enquadramento de 4 dígitos → Erro; dois PDFs do mesmo AIT ou um PDF que cita
+                      dois AITs da planilha → Verificar
     PESQUISA_AIT → [NIC: PESQUISA_ORIGINARIA → ABRIR_NIC | ABRIR_INCLUSAO] → PREENCHER
                  → ANEXAR (se houver PDF) → INCLUIR → CONFIRMAR_CADASTRO
 
@@ -11,6 +12,9 @@ exata (Auto e placa) é estado incerto e a fila para.
 A notificação (PDF) é procurada na pasta escolhida pelo AIT no nome, com borda: AUTO-0201
 não casa com AUTO-02010. Sem PDF a multa é cadastrada assim mesmo e a linha avisa
 "Anexar Notificação".
+
+"Já Cadastrada" só com a placa certa (antiga e Mercosul do mesmo veículo contam como iguais), e a
+NIC só com a originária do mesmo veículo.
 """
 from __future__ import annotations
 
@@ -18,9 +22,9 @@ import re
 from pathlib import Path
 
 from ...nucleo.fluxo import FimLinha, FluxoBase, ItemFila
+from ...nucleo.texto import mesma_placa
 
 PESQUISA_SEM_CONTINUACAO = {
-    "JA_CADASTRADA": ("JA_FEITO", "Já Cadastrada"),
     "MULTA_CANCELADA": ("MULTA_CANCELADA", "Multa Cancelada"),
     "CONEXAO_PERDIDA": ("CONEXAO_PERDIDA", "Conexão Perdida | etapa PESQUISA_AIT"),
 }
@@ -31,13 +35,17 @@ ORIGINARIA_SEM_CONTINUACAO = {
 ANEXAR_NOTIFICACAO = "Anexar Notificação"
 
 
+def _cita(nome: str, auto: str) -> bool:
+    """O AIT inteiro está no nome? (sem letra ou dígito colado antes ou depois; "_" e outros sinais separam)"""
+    return re.search(rf"(?<![A-Za-z0-9]){re.escape(auto)}(?![A-Za-z0-9])", nome, re.IGNORECASE) is not None
+
+
 def procurar_notificacoes(pasta: str | Path | None, auto: str) -> list[Path]:
     """PDFs da pasta cujo nome contém o AIT inteiro (sem letra ou dígito colado antes ou depois)."""
     if not pasta or not Path(pasta).is_dir() or not auto:
         return []
-    padrao = re.compile(rf"(?<![A-Za-z0-9]){re.escape(auto)}(?![A-Za-z0-9])", re.IGNORECASE)
     return sorted(p for p in Path(pasta).iterdir()
-                  if p.is_file() and p.suffix.lower() == ".pdf" and padrao.search(p.stem))
+                  if p.is_file() and p.suffix.lower() == ".pdf" and _cita(p.stem, auto))
 
 
 class FluxoCadastro(FluxoBase):
@@ -59,11 +67,22 @@ class FluxoCadastro(FluxoBase):
         pdfs = procurar_notificacoes(self.parametros.get("pasta_aits"), item.auto)
         if len(pdfs) > 1:
             raise FimLinha("Notificação Duplicada | " + ", ".join(p.name for p in pdfs), situacao="VERIFICAR")
+        outros = [a for a in sorted(self.autos_da_planilha - {item.auto}) if pdfs and _cita(pdfs[0].stem, a)]
+        if outros:   # "NIC X ORIG Y.pdf" não serve para nenhum dos dois
+            raise FimLinha("Notificação com mais de um AIT no nome", situacao="VERIFICAR", detalhe=pdfs[0].name)
 
         pesquisa = self.passo("PESQUISA_AIT", {"auto": item.auto}, etapas)
         if pesquisa["situacao"] in PESQUISA_SEM_CONTINUACAO:
             situacao, resultado = PESQUISA_SEM_CONTINUACAO[pesquisa["situacao"]]
             raise FimLinha(resultado, situacao=situacao)
+        if pesquisa["situacao"] == "JA_CADASTRADA":
+            no_sistema, na_planilha = str(pesquisa.get("placa") or ""), str(d.get("placa") or "")
+            if not no_sistema or not na_planilha:
+                raise FimLinha("AIT cadastrado, placa não conferida", situacao="VERIFICAR")
+            if not mesma_placa(no_sistema, na_planilha):
+                raise FimLinha("AIT cadastrado com outra placa", situacao="VERIFICAR",
+                               detalhe=f"Placa no sistema: {no_sistema}")
+            raise FimLinha("Já Cadastrada", situacao="JA_FEITO")
         self.exigir_processar(pesquisa, mensagem="Erro na Pesquisa")
 
         originaria = str(d.get("originaria") or "")
@@ -78,9 +97,9 @@ class FluxoCadastro(FluxoBase):
             if orig["situacao"] == "VERIFICAR":
                 raise FimLinha(orig.get("resultado_planilha") or "Conferir Originária", situacao="VERIFICAR")
             self.exigir_processar(orig, mensagem="Erro na Pesquisa da Originária")
-            if placa and orig.get("placa_origem") != placa:
-                raise FimLinha(f"Placa da Originária diferente | sistema {orig.get('placa_origem')}",
-                               situacao="VERIFICAR")
+            if placa and not mesma_placa(orig.get("placa_origem"), placa):
+                raise FimLinha("Conferir Originária", situacao="VERIFICAR",
+                               detalhe=f"Placa diferente da planilha. No sistema: {orig.get('placa_origem')}")
             placa = orig.get("placa_origem") or placa
             self.exigir_processar(self.passo("ABRIR_NIC", {"id_origem": orig["id_origem"]}, etapas),
                                   mensagem="Falha ao abrir a NIC")
